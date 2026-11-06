@@ -18,6 +18,10 @@ var moisture: PackedFloat32Array
 # Coarse too, the shore comes from the ground
 const WATER_SIZE := 33
 var water: PackedFloat32Array
+# Polylines going downstream: x, y (0..1 across the tile), level (same units as the heights), real width in meters
+var river_points: PackedFloat32Array
+# First point of each piece, the last entry is the end
+var river_starts: PackedInt32Array
 
 func _init(_face: int, _level: int, _tile_x: int, _tile_y: int, _size: int) -> void:
 	face = _face

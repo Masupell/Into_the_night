@@ -13,6 +13,7 @@ func fill_tile(tile: TerrainTile) -> void:
 	fill_heights(tile)
 	fill_moisture(tile)
 	fill_water(tile)
+	fill_rivers(tile)
 
 func fill_heights(tile: TerrainTile) -> void:
 	for y in range(tile.size):
@@ -28,3 +29,7 @@ func fill_moisture(tile: TerrainTile) -> void:
 # Sea level everywhere
 func fill_water(tile: TerrainTile) -> void:
 	tile.water.fill(0.0)
+
+# No rivers
+func fill_rivers(_tile: TerrainTile) -> void:
+	pass

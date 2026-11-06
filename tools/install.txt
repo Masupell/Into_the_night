@@ -32,20 +32,29 @@ tools/.venv/bin/python tools/bake_tiles.py data/water_30s data/earth_water --max
 Changes the files from step 6 and 7, so run it again after baking either of them
 tools/.venv/bin/python tools/bake_coarse_water.py data/earth_tiles data/earth_water
 
-9. Download the Global Aridity Index v3.1 (annual, 646 MB zip) into data/source/ and unpack the aridity map
+9. Download HydroRIVERS v1.0 (544 MB zip) into data/source/hydrorivers/, no need to unpack
+Lehner, B., Grill, G. (2013): Global river hydrography and network routing: baseline data and new approaches to study
+the world's large river systems. Hydrological Processes 27(15): 2171-2186, https://www.hydrosheds.org/products/hydrorivers,
+HydroSHEDS license (the game has to credit it)
+mkdir -p data/source/hydrorivers && curl -L -o data/source/hydrorivers/HydroRIVERS_v10_shp.zip https://data.hydrosheds.org/file/hydrorivers/HydroRIVERS_v10_shp.zip
+
+10. Bake the rivers (data/earth_rivers.bin, 26 MB, ~10 GB RAM, ~1.5 min). Needs the files from step 5, run it again after changing them
+tools/.venv/bin/python tools/convert_rivers.py data/etopo_lakes_30s data/water_30s data/source/hydrorivers/HydroRIVERS_v10_shp.zip data/earth_rivers --max-level 7
+
+11. Download the Global Aridity Index v3.1 (annual, 646 MB zip) into data/source/ and unpack the aridity map
 Zomer, R. J.; Trabucco, A. (2022/2025): Global Aridity Index and Potential Evapotranspiration (ET0) Database v3.1,
 https://doi.org/10.6084/m9.figshare.7504448, license CC BY 4.0 (the game has to credit it)
 curl -L -o data/source/Global-AI_ET0__annual_v3_1.zip https://ndownloader.figshare.com/files/56300327
 unzip -j data/source/Global-AI_ET0__annual_v3_1.zip 'Global-AI_ET0__annual_v3_1/ai_v31_yr.tif' -d data/source
 
-10. Convert to moisture (data/moisture_60s.bin, 233 MB, needs ~12 GB RAM, ~30 s)
+12. Convert to moisture (data/moisture_60s.bin, 233 MB, needs ~12 GB RAM, ~30 s)
 tools/.venv/bin/python tools/convert_aridity.py data/source/ai_v31_yr.tif data/moisture_60s --downsample 2
 
-11. Bake the moisture tiles (data/earth_moisture.bin, 0.14 GB, ~15 s). --max-level must be the same as in step 6,
+13. Bake the moisture tiles (data/earth_moisture.bin, 0.14 GB, ~15 s). --max-level must be the same as in step 6,
 --tile-size must be TerrainTile.MOISTURE_SIZE. Without this file the game runs, but everything has plain grass
 tools/.venv/bin/python tools/bake_tiles.py data/moisture_60s data/earth_moisture --max-level 7 --tile-size 33
 
-12. Download the star map (NASA SVS Deep Star Maps 2020, 4k EXR, 36 MB) into data/source/. Without it the sky is black
+14. Download the star map (NASA SVS Deep Star Maps 2020, 4k EXR, 36 MB) into data/source/. Without it the sky is black
 Credit: NASA/Goddard Space Flight Center Scientific Visualization Studio, Gaia DR2: ESA/Gaia/DPAC, https://svs.gsfc.nasa.gov/4851
 curl -L -o data/source/starmap_2020_4k.exr https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/starmap_2020_4k.exr
 

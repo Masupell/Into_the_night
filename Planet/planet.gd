@@ -78,6 +78,7 @@ const STAR_SAMPLE_GRID := 5
 
 var terrain_material: ShaderMaterial
 var water_material: ShaderMaterial
+var river_lines_material: ShaderMaterial
 
 @export var command_processor: CommandProcessor
 
@@ -134,6 +135,10 @@ func _ready() -> void:
 
 	water_material = ShaderMaterial.new()
 	water_material.shader = preload("res://Planet/water.gdshader")
+
+	river_lines_material = ShaderMaterial.new()
+	river_lines_material.shader = preload("res://Planet/river_lines.gdshader")
+	river_lines_material.render_priority = 100
 
 	atmosphere = MeshInstance3D.new()
 
@@ -390,7 +395,7 @@ func world_from_etopo():
 
 # Baked with tools/bake_tiles.py
 func world_from_baked_tiles():
-	var source := DiskSource.new("res://data/earth_tiles", earth_meters_per_unit, "res://data/earth_moisture", "res://data/earth_water")
+	var source := DiskSource.new("res://data/earth_tiles", earth_meters_per_unit, "res://data/earth_moisture", "res://data/earth_water", "res://data/earth_rivers")
 	terrain_data = TerrainData.new(source.max_level, source.tile_size, source)
 
 func generate_world_texture():

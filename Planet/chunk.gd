@@ -9,6 +9,7 @@ const WATER_FORMAT := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_S
 const NO_MORPH := -1000.0
 
 var water_mesh_instance: MeshInstance3D
+var river_lines_instance: MeshInstance3D
 
 var active_task_id: int = -1
 var generation_id: int = 1
@@ -76,6 +77,8 @@ func completely_reset_and_return():
 	center = PackedFloat64Array()
 	if water_mesh_instance:
 		water_mesh_instance.mesh = null
+	if river_lines_instance:
+		river_lines_instance.mesh = null
 	remove_collider()
 	collision_vertices = PackedVector3Array()
 	collision_indices = PackedInt32Array()
@@ -153,6 +156,21 @@ func apply_generation_results(total_data: Dictionary):
 		water_mesh_instance.mesh = water_mesh
 
 		water_mesh_instance.material_override = planet.water_material
+
+	# River debug lines
+	var river_lines = total_data["river_lines"]
+	if river_lines.is_empty():
+		if river_lines_instance:
+			river_lines_instance.mesh = null
+	else:
+		if not river_lines_instance:
+			river_lines_instance = MeshInstance3D.new()
+			river_lines_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(river_lines_instance)
+		var lines_mesh = ArrayMesh.new()
+		lines_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, river_lines)
+		river_lines_instance.mesh = lines_mesh
+		river_lines_instance.material_override = planet.river_lines_material
 	is_ready = true
 
 
@@ -165,6 +183,7 @@ static func generate_chunk_data(chunk_instance: Chunk, gen_id: int, detail_noise
 		"collision_vertices": data["mesh_array"][Mesh.ARRAY_VERTEX],
 		"collision_indices": data["mesh_array"][Mesh.ARRAY_INDEX],
 		"water": data["water_data"],
+		"river_lines": calculate_river_lines(sampler, uv_min, uv_max, corners, terrain_center, radius, height),
 		"surface_range": data["surface_range"]
 	}
 	chunk_instance.task_result = total_data
@@ -469,6 +488,83 @@ static func surface_heights(detail_noise: FastNoiseLite, sphere_points: PackedVe
 			offset = -room * (1.0 - exp(offset / room))
 		result[i] = macro_height + offset
 	return result
+
+# Debug river lines
+# green fits to ground within 2m, yellow up to 12m under ground, red deeper, blue more than 2m above ground
+static func calculate_river_lines(sampler: TerrainSampler, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, radius: float, height: float) -> Array:
+	var tile := sampler.tile
+	if tile.river_starts.is_empty():
+		return []
+	var n := float(tile.tiles_per_face)
+	var x_min := uv_min.x * n - tile.tile_x
+	var y_min := uv_min.y * n - tile.tile_y
+	var x_max := uv_max.x * n - tile.tile_x
+	var y_max := uv_max.y * n - tile.tile_y
+	var c0: Vector3 = corners[0]
+	var c1: Vector3 = corners[1]
+	var c2: Vector3 = corners[2]
+	var c3: Vector3 = corners[3]
+	var points := tile.river_points
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+
+	for piece in range(tile.river_starts.size() - 1):
+		for i in range(tile.river_starts[piece], tile.river_starts[piece + 1] - 1):
+			var ax := points[i * 4]
+			var ay := points[i * 4 + 1]
+			var bx := points[i * 4 + 4]
+			var by := points[i * 4 + 5]
+			if maxf(ax, bx) < x_min or minf(ax, bx) > x_max or maxf(ay, by) < y_min or minf(ay, by) > y_max:
+				continue
+			# Liang-Barsky
+			var dx := bx - ax
+			var dy := by - ay
+			var t0 := 0.0
+			var t1 := 1.0
+			if absf(dx) > 0.0:
+				var ta := (x_min - ax) / dx
+				var tb := (x_max - ax) / dx
+				t0 = maxf(t0, minf(ta, tb))
+				t1 = minf(t1, maxf(ta, tb))
+			if absf(dy) > 0.0:
+				var ta := (y_min - ay) / dy
+				var tb := (y_max - ay) / dy
+				t0 = maxf(t0, minf(ta, tb))
+				t1 = minf(t1, maxf(ta, tb))
+			if t0 >= t1:
+				continue
+			for t: float in [t0, t1]:
+				var u := (ax + dx * t - x_min) / (x_max - x_min)
+				var v := (ay + dy * t - y_min) / (y_max - y_min)
+				var level := lerpf(points[i * 4 + 2], points[i * 4 + 6], t)
+				var px := lerpf(lerpf(c0.x, c1.x, u), lerpf(c3.x, c2.x, u), v)
+				var py := lerpf(lerpf(c0.y, c1.y, u), lerpf(c3.y, c2.y, u), v)
+				var pz := lerpf(lerpf(c0.z, c1.z, u), lerpf(c3.z, c2.z, u), v)
+				var x2 := px * px
+				var y2 := py * py
+				var z2 := pz * pz
+				var r := radius + level * height
+				vertices.append(Vector3(
+					px * sqrt(1.0 - y2 / 2.0 - z2 / 2.0 + y2 * z2 / 3.0) * r - terrain_center[0],
+					py * sqrt(1.0 - z2 / 2.0 - x2 / 2.0 + z2 * x2 / 3.0) * r - terrain_center[1],
+					pz * sqrt(1.0 - x2 / 2.0 - y2 / 2.0 + x2 * y2 / 3.0) * r - terrain_center[2]))
+				var gap := (sampler.sample(uv_min + (uv_max - uv_min) * Vector2(u, v)) - level) * height
+				if gap < -2.0:
+					colors.append(Color(0.1, 0.4, 1.0))
+				elif gap < 2.0:
+					colors.append(Color(0.1, 1.0, 0.2))
+				elif gap < 12.0:
+					colors.append(Color(1.0, 0.9, 0.1))
+				else:
+					colors.append(Color(1.0, 0.1, 0.1))
+
+	if vertices.is_empty():
+		return []
+	var mesh_array := []
+	mesh_array.resize(Mesh.ARRAY_MAX)
+	mesh_array[Mesh.ARRAY_VERTEX] = vertices
+	mesh_array[Mesh.ARRAY_COLOR] = colors
+	return mesh_array
 
 # Only cells with water, at the water level. The water gets the depth of the ground under it (UV2.x)
 static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float, height: float, terrain_center: PackedFloat64Array, sphere_points_cache: PackedFloat64Array, terrain_heights: PackedVector2Array, water_levels: PackedFloat32Array) -> Dictionary:

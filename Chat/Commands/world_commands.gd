@@ -60,6 +60,12 @@ func register_all():
 		"visible": VISIBILITY_MAP
 	})
 
+	var rivers_command = "rivers <visible:any|show,hide>"
+	command_processor.register_command(rivers_command, cmd_rivers, "Debug lines of the river data, green fits the ground, yellow and red are under it, blue above it",
+	{
+		"visible": VISIBILITY_MAP
+	})
+
 	var wireframe_toggle_command = "wireframe <visible:any|show,hide>"
 	command_processor.register_command(wireframe_toggle_command, cmd_wireframe, "Currently just show or hide",
 	{
@@ -186,6 +192,20 @@ func cmd_chunk_lod(context: CommandContext) -> String:
 						command_processor.console.add_message("[color=green]Lod colors Hidden[/color]")
 		_:
 			return "Invalid Argument '%s', Only 1/show or 2/hide is permitted" % context.get_string("visible")
+	return ""
+
+func cmd_rivers(ctx: CommandContext) -> String:
+	var value := ctx.get_int("visible")
+
+	match value:
+		1:
+			planet.river_lines_material.set_shader_parameter("lines_visible", true)
+			command_processor.console.add_message("[color=green]River lines shown[/color]")
+		2:
+			planet.river_lines_material.set_shader_parameter("lines_visible", false)
+			command_processor.console.add_message("[color=green]River lines hidden[/color]")
+		_:
+			return "Invalid Argument '%s', Only 1/show or 2/hide is permitted" % ctx.get_string("visible")
 	return ""
 
 func cmd_atmosphere(ctx: CommandContext) -> String:

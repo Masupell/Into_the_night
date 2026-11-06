@@ -16,8 +16,11 @@ var moisture_level_offsets: PackedInt64Array
 var water_path := ""
 var water_tile_bytes: int
 var water_level_offsets: PackedInt64Array
+# Rivers, empty path for none
+var rivers_path := ""
+var river_first_entries: PackedInt32Array
 
-func _init(_path: String, _meters_per_unit: float, _moisture_path := "", _water_path := "") -> void:
+func _init(_path: String, _meters_per_unit: float, _moisture_path := "", _water_path := "", _rivers_path := "") -> void:
 	path = _path + ".bin"
 	meters_per_unit = _meters_per_unit
 
@@ -41,6 +44,17 @@ func _init(_path: String, _meters_per_unit: float, _moisture_path := "", _water_
 			water_tile_bytes = int(water_info["tile_bytes"])
 			for entry in water_info["levels"]:
 				water_level_offsets.append(int(entry["offset"]))
+
+	if _rivers_path != "":
+		if not FileAccess.file_exists(_rivers_path + ".json") or not FileAccess.file_exists(_rivers_path + ".bin"):
+			push_warning("DiskSource: no river tiles at %s, see tools/install.txt" % _rivers_path)
+		else:
+			var rivers_info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_rivers_path + ".json"))
+			assert(rivers_info["format"] == "rivers_int16_level_uint16_width", "DiskSource: unknown river format %s" % rivers_info["format"])
+			assert(int(rivers_info["max_level"]) >= max_level, "DiskSource: river tiles have fewer levels than the heights")
+			rivers_path = _rivers_path + ".bin"
+			for entry in rivers_info["levels"]:
+				river_first_entries.append(int(entry["first_entry"]))
 
 	if _moisture_path != "":
 		if not FileAccess.file_exists(_moisture_path + ".json") or not FileAccess.file_exists(_moisture_path + ".bin"):
@@ -94,3 +108,40 @@ func fill_water(tile: TerrainTile) -> void:
 
 	for i in range(TerrainTile.WATER_SIZE * TerrainTile.WATER_SIZE):
 		tile.water[i] = bytes.decode_s16(i * 2) / meters_per_unit
+
+func fill_rivers(tile: TerrainTile) -> void:
+	if rivers_path == "":
+		return
+	var n := tile.tiles_per_face
+	var index := (tile.face * n + tile.tile_y) * n + tile.tile_x
+
+	var file := FileAccess.open(rivers_path, FileAccess.READ)
+	file.seek((river_first_entries[tile.level] + index) * 8)
+	var offset := file.get_32()
+	var size := file.get_32()
+	if size == 0:
+		return
+	file.seek(offset)
+	var bytes := file.get_buffer(size)
+
+	var points := PackedFloat32Array()
+	@warning_ignore("integer_division")
+	points.resize(size / 2) # 8 bytes become 4 floats
+	var starts := PackedInt32Array()
+	var count := 0
+	var p := 0
+	while p < size:
+		var vertices := bytes.decode_u16(p)
+		p += 2
+		starts.append(count)
+		for i in range(vertices):
+			points[count * 4] = bytes.decode_u16(p) / 65535.0
+			points[count * 4 + 1] = bytes.decode_u16(p + 2) / 65535.0
+			points[count * 4 + 2] = bytes.decode_s16(p + 4) / meters_per_unit
+			points[count * 4 + 3] = bytes.decode_u16(p + 6)
+			count += 1
+			p += 8
+	starts.append(count)
+	points.resize(count * 4)
+	tile.river_points = points
+	tile.river_starts = starts
