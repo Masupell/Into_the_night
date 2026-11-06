@@ -1,5 +1,5 @@
 {
-  "format": "rivers_int16_level_uint16_width",
+  "format": "rivers_level_width_taper",
   "max_level": 7,
   "table_entries": 131070,
   "levels": [
@@ -26,25 +26,25 @@
     {
       "level": 4,
       "first_entry": 510,
-      "tiles_with_rivers": 288
+      "tiles_with_rivers": 350
     },
     {
       "level": 5,
       "first_entry": 2046,
-      "tiles_with_rivers": 950
+      "tiles_with_rivers": 1046
     },
     {
       "level": 6,
       "first_entry": 8190,
-      "tiles_with_rivers": 3120
+      "tiles_with_rivers": 3270
     },
     {
       "level": 7,
       "first_entry": 32766,
-      "tiles_with_rivers": 10039
+      "tiles_with_rivers": 10317
     }
   ],
   "min_discharge": 100.0,
-  "layout": "table of (uint32 offset, uint32 bytes) per tile, then per tile pieces: uint16 count, count * (uint16 x, uint16 y, int16 level, uint16 width)",
-  "source": "HydroRIVERS v1.0 (Lehner & Grill 2013)"
+  "layout": "table of (uint32 offset, uint32 bytes) per tile, then per tile pieces: uint16 count, count * (uint16 x, uint16 y, int16 level, uint16 width, uint8 taper + 128 for delta channels)",
+  "source": "HydroRIVERS v1.0 (Lehner & Grill 2013), GRWL (Allen & Pavelsky 2018, CC BY 4.0)"
 }

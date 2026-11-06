@@ -50,7 +50,7 @@ func _init(_path: String, _meters_per_unit: float, _moisture_path := "", _water_
 			push_warning("DiskSource: no river tiles at %s, see tools/install.txt" % _rivers_path)
 		else:
 			var rivers_info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_rivers_path + ".json"))
-			assert(rivers_info["format"] == "rivers_int16_level_uint16_width", "DiskSource: unknown river format %s" % rivers_info["format"])
+			assert(rivers_info["format"] == "rivers_level_width_taper", "DiskSource: unknown river format %s" % rivers_info["format"])
 			assert(int(rivers_info["max_level"]) >= max_level, "DiskSource: river tiles have fewer levels than the heights")
 			rivers_path = _rivers_path + ".bin"
 			for entry in rivers_info["levels"]:
@@ -126,7 +126,7 @@ func fill_rivers(tile: TerrainTile) -> void:
 
 	var points := PackedFloat32Array()
 	@warning_ignore("integer_division")
-	points.resize(size / 2) # 8 bytes become 4 floats
+	points.resize(size / 9 * 5) # 9 bytes become 5 floats
 	var starts := PackedInt32Array()
 	var count := 0
 	var p := 0
@@ -135,13 +135,15 @@ func fill_rivers(tile: TerrainTile) -> void:
 		p += 2
 		starts.append(count)
 		for i in range(vertices):
-			points[count * 4] = bytes.decode_u16(p) / 65535.0
-			points[count * 4 + 1] = bytes.decode_u16(p + 2) / 65535.0
-			points[count * 4 + 2] = bytes.decode_s16(p + 4) / meters_per_unit
-			points[count * 4 + 3] = bytes.decode_u16(p + 6)
+			var taper := bytes[p + 8]
+			points[count * 5] = bytes.decode_u16(p) / 65535.0
+			points[count * 5 + 1] = bytes.decode_u16(p + 2) / 65535.0
+			points[count * 5 + 2] = bytes.decode_s16(p + 4) / meters_per_unit
+			points[count * 5 + 3] = bytes.decode_u16(p + 6) * (-1.0 if taper >= 128 else 1.0)
+			points[count * 5 + 4] = (taper & 127) / 127.0
 			count += 1
-			p += 8
+			p += 9
 	starts.append(count)
-	points.resize(count * 4)
+	points.resize(count * 5)
 	tile.river_points = points
 	tile.river_starts = starts

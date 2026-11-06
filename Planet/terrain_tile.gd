@@ -19,6 +19,7 @@ var moisture: PackedFloat32Array
 const WATER_SIZE := 33
 var water: PackedFloat32Array
 # Polylines going downstream: x, y (0..1 across the tile), level (same units as the heights), real width in meters
+# (negative for delta channels), taper
 var river_points: PackedFloat32Array
 # First point of each piece, the last entry is the end
 var river_starts: PackedInt32Array

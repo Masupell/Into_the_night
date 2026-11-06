@@ -1,14 +1,9 @@
 shader_type spatial;
 render_mode unshaded, depth_test_disabled, cull_disabled, shadows_disabled;
 
-uniform bool lines_visible = false;
-
+// Debug view of the rivers, drawn through the ground
 void fragment()
 {
-	if (!lines_visible)
-	{
-		discard;
-	}
-	ALBEDO = COLOR.rgb;
+	ALBEDO = vec3(0.1, 0.6, 1.0);
 	ALPHA = 1.0;
 }

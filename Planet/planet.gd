@@ -30,6 +30,33 @@ var detail_noise := FastNoiseLite.new()
 	set(value):
 		medium_grid_distance = value
 		_grid_distances_changed()
+# Real width in meters to game meters, 0.05 is the real scale
+@export var river_width_scale: float = 0.15:
+	set(value):
+		river_width_scale = value
+		_rebuild_chunks()
+# Above this real width only the real scale, otherwise can cover the land
+@export var river_wide_from: float = 1000.0:
+	set(value):
+		river_wide_from = value
+		_rebuild_chunks()
+@export var river_wide_scale: float = 0.05:
+	set(value):
+		river_wide_scale = value
+		_rebuild_chunks()
+@export var river_min_width: float = 7.0:
+	set(value):
+		river_min_width = value
+		_rebuild_chunks()
+# Delta channels, thinner so they don't melt together
+@export var river_channel_scale: float = 0.075:
+	set(value):
+		river_channel_scale = value
+		_rebuild_chunks()
+@export var river_channel_min_width: float = 3.0:
+	set(value):
+		river_channel_min_width = value
+		_rebuild_chunks()
 @export var min_vertex_spacing: float = 1.0 # meters, no finer detail in the data anyway
 var lod_level_limit: int
 @export var terrain_max_tile_level: int = 6 # baked tiles bring their own
@@ -78,7 +105,8 @@ const STAR_SAMPLE_GRID := 5
 
 var terrain_material: ShaderMaterial
 var water_material: ShaderMaterial
-var river_lines_material: ShaderMaterial
+var river_material: ShaderMaterial
+var river_view := 1
 
 @export var command_processor: CommandProcessor
 
@@ -136,9 +164,8 @@ func _ready() -> void:
 	water_material = ShaderMaterial.new()
 	water_material.shader = preload("res://Planet/water.gdshader")
 
-	river_lines_material = ShaderMaterial.new()
-	river_lines_material.shader = preload("res://Planet/river_lines.gdshader")
-	river_lines_material.render_priority = 100
+	river_material = ShaderMaterial.new()
+	river_material.shader = preload("res://Planet/river.gdshader")
 
 	atmosphere = MeshInstance3D.new()
 
@@ -210,6 +237,7 @@ func _process(delta: float) -> void:
 	if mat:
 		mat.set_shader_parameter("sun_dir", sun_dir)
 	terrain_material.set_shader_parameter("sun_dir", sun_dir)
+	river_material.set_shader_parameter("sun_dir", sun_dir)
 	terrain_material.set_shader_parameter("planet_center", global_position)
 	update_star_visibility(sun_dir, delta)
 
@@ -304,6 +332,21 @@ func _grid_distances_changed():
 	compute_lod_thresholds()
 	for q in root_quads:
 		q.force_rebuild_leaves()
+
+func _rebuild_chunks():
+	if not is_node_ready():
+		return
+	for q in root_quads:
+		q.force_rebuild_leaves()
+
+# 1 normal, 2 through the ground, 3 hidden
+func set_river_view(view: int):
+	river_view = view
+	river_material.shader = preload("res://Planet/river_xray.gdshader") if view == 2 else preload("res://Planet/river.gdshader")
+	river_material.render_priority = 100 if view == 2 else 0
+	for chunk: Chunk in chunk_container.get_children():
+		if chunk.river_mesh_instance:
+			chunk.river_mesh_instance.visible = view != 3
 
 # On the cube, only relative between levels
 func vertex_spacing_for_level(level: int) -> float:

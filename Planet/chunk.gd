@@ -9,7 +9,7 @@ const WATER_FORMAT := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_S
 const NO_MORPH := -1000.0
 
 var water_mesh_instance: MeshInstance3D
-var river_lines_instance: MeshInstance3D
+var river_mesh_instance: MeshInstance3D
 
 var active_task_id: int = -1
 var generation_id: int = 1
@@ -77,8 +77,8 @@ func completely_reset_and_return():
 	center = PackedFloat64Array()
 	if water_mesh_instance:
 		water_mesh_instance.mesh = null
-	if river_lines_instance:
-		river_lines_instance.mesh = null
+	if river_mesh_instance:
+		river_mesh_instance.mesh = null
 	remove_collider()
 	collision_vertices = PackedVector3Array()
 	collision_indices = PackedInt32Array()
@@ -157,24 +157,25 @@ func apply_generation_results(total_data: Dictionary):
 
 		water_mesh_instance.material_override = planet.water_material
 
-	# River debug lines
-	var river_lines = total_data["river_lines"]
-	if river_lines.is_empty():
-		if river_lines_instance:
-			river_lines_instance.mesh = null
+	# Rivers
+	var river_data = total_data["rivers"]
+	if river_data.is_empty():
+		if river_mesh_instance:
+			river_mesh_instance.mesh = null
 	else:
-		if not river_lines_instance:
-			river_lines_instance = MeshInstance3D.new()
-			river_lines_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(river_lines_instance)
-		var lines_mesh = ArrayMesh.new()
-		lines_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, river_lines)
-		river_lines_instance.mesh = lines_mesh
-		river_lines_instance.material_override = planet.river_lines_material
+		if not river_mesh_instance:
+			river_mesh_instance = MeshInstance3D.new()
+			river_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(river_mesh_instance)
+		var river_mesh = ArrayMesh.new()
+		river_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, river_data)
+		river_mesh_instance.mesh = river_mesh
+		river_mesh_instance.material_override = planet.river_material
+		river_mesh_instance.visible = planet.river_view != 3
 	is_ready = true
 
 
-static func generate_chunk_data(chunk_instance: Chunk, gen_id: int, detail_noise: FastNoiseLite, sampler: TerrainSampler, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, grid_size: int, radius: float, height: float, stitch_north: bool, stitch_south: bool, stitch_east: bool, stitch_west: bool, skirt_depth: float, morph_from_parent: bool, edge_samplers: Array = []):
+static func generate_chunk_data(chunk_instance: Chunk, gen_id: int, detail_noise: FastNoiseLite, sampler: TerrainSampler, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, grid_size: int, radius: float, height: float, stitch_north: bool, stitch_south: bool, stitch_east: bool, stitch_west: bool, skirt_depth: float, morph_from_parent: bool, edge_samplers: Array, river_width_scale: float, river_wide_scale: float, river_wide_from: float, river_min_width: float, river_channel_scale: float, river_channel_min_width: float):
 	var data = calculate_terrain_mesh(detail_noise, sampler, uv_min, uv_max, corners, terrain_center, grid_size, radius, height, stitch_north, stitch_south, stitch_east, stitch_west, skirt_depth, morph_from_parent, edge_samplers)
 	var total_data = {
 		"gen_id": gen_id,
@@ -183,7 +184,7 @@ static func generate_chunk_data(chunk_instance: Chunk, gen_id: int, detail_noise
 		"collision_vertices": data["mesh_array"][Mesh.ARRAY_VERTEX],
 		"collision_indices": data["mesh_array"][Mesh.ARRAY_INDEX],
 		"water": data["water_data"],
-		"river_lines": calculate_river_lines(sampler, uv_min, uv_max, corners, terrain_center, radius, height),
+		"rivers": calculate_river_mesh(sampler.tile, uv_min, uv_max, corners, terrain_center, radius, height, river_width_scale, river_wide_scale, river_wide_from, river_min_width, river_channel_scale, river_channel_min_width),
 		"surface_range": data["surface_range"]
 	}
 	chunk_instance.task_result = total_data
@@ -489,10 +490,8 @@ static func surface_heights(detail_noise: FastNoiseLite, sphere_points: PackedVe
 		result[i] = macro_height + offset
 	return result
 
-# Debug river lines
-# green fits to ground within 2m, yellow up to 12m under ground, red deeper, blue more than 2m above ground
-static func calculate_river_lines(sampler: TerrainSampler, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, radius: float, height: float) -> Array:
-	var tile := sampler.tile
+# Ribbons of the rivers in this chunk, flat across, cut at the chunk edges
+static func calculate_river_mesh(tile: TerrainTile, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, radius: float, height: float, width_scale: float, wide_scale: float, wide_from: float, min_width: float, channel_scale: float, channel_min_width: float) -> Array:
 	if tile.river_starts.is_empty():
 		return []
 	var n := float(tile.tiles_per_face)
@@ -505,65 +504,138 @@ static func calculate_river_lines(sampler: TerrainSampler, uv_min: Vector2, uv_m
 	var c2: Vector3 = corners[2]
 	var c3: Vector3 = corners[3]
 	var points := tile.river_points
-	var vertices := PackedVector3Array()
-	var colors := PackedColorArray()
+	@warning_ignore("integer_division")
+	var point_count: int = points.size() / 5
 
+	# Part of each segment inside the chunk
+	var t_begin := PackedFloat32Array()
+	var t_end := PackedFloat32Array()
+	t_begin.resize(point_count)
+	t_end.resize(point_count)
+	var any_inside := false
 	for piece in range(tile.river_starts.size() - 1):
 		for i in range(tile.river_starts[piece], tile.river_starts[piece + 1] - 1):
-			var ax := points[i * 4]
-			var ay := points[i * 4 + 1]
-			var bx := points[i * 4 + 4]
-			var by := points[i * 4 + 5]
+			var ax := points[i * 5]
+			var ay := points[i * 5 + 1]
+			var bx := points[i * 5 + 5]
+			var by := points[i * 5 + 6]
 			if maxf(ax, bx) < x_min or minf(ax, bx) > x_max or maxf(ay, by) < y_min or minf(ay, by) > y_max:
 				continue
-			# Liang-Barsky
-			var dx := bx - ax
-			var dy := by - ay
 			var t0 := 0.0
 			var t1 := 1.0
-			if absf(dx) > 0.0:
+			var dx := bx - ax
+			var dy := by - ay
+			if dx != 0.0:
 				var ta := (x_min - ax) / dx
 				var tb := (x_max - ax) / dx
 				t0 = maxf(t0, minf(ta, tb))
 				t1 = minf(t1, maxf(ta, tb))
-			if absf(dy) > 0.0:
+			if dy != 0.0:
 				var ta := (y_min - ay) / dy
 				var tb := (y_max - ay) / dy
 				t0 = maxf(t0, minf(ta, tb))
 				t1 = minf(t1, maxf(ta, tb))
-			if t0 >= t1:
+			if t0 < t1:
+				t_begin[i] = t0
+				t_end[i] = t1
+				any_inside = true
+	if not any_inside:
+		return []
+
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var tapers := PackedVector2Array() # UV
+	var indices := PackedInt32Array()
+	var run_positions := PackedVector3Array()
+	var run_ups := PackedVector3Array()
+	for piece in range(tile.river_starts.size() - 1):
+		var last_segment: int = tile.river_starts[piece + 1] - 2
+		var first: int = tile.river_starts[piece]
+		while first <= last_segment:
+			if t_end[first] <= t_begin[first]:
+				first += 1
 				continue
-			for t: float in [t0, t1]:
-				var u := (ax + dx * t - x_min) / (x_max - x_min)
-				var v := (ay + dy * t - y_min) / (y_max - y_min)
-				var level := lerpf(points[i * 4 + 2], points[i * 4 + 6], t)
+			# Segments that connect inside the chunk
+			var last := first
+			while last < last_segment and t_end[last] == 1.0 and t_end[last + 1] > t_begin[last + 1] and t_begin[last + 1] == 0.0:
+				last += 1
+
+			var count: int = last - first + 2
+			run_positions.resize(count)
+			run_ups.resize(count)
+			for k in range(count):
+				var i: int = first + k
+				var u := (points[i * 5] - x_min) / (x_max - x_min)
+				var v := (points[i * 5 + 1] - y_min) / (y_max - y_min)
 				var px := lerpf(lerpf(c0.x, c1.x, u), lerpf(c3.x, c2.x, u), v)
 				var py := lerpf(lerpf(c0.y, c1.y, u), lerpf(c3.y, c2.y, u), v)
 				var pz := lerpf(lerpf(c0.z, c1.z, u), lerpf(c3.z, c2.z, u), v)
 				var x2 := px * px
 				var y2 := py * py
 				var z2 := pz * pz
-				var r := radius + level * height
-				vertices.append(Vector3(
-					px * sqrt(1.0 - y2 / 2.0 - z2 / 2.0 + y2 * z2 / 3.0) * r - terrain_center[0],
-					py * sqrt(1.0 - z2 / 2.0 - x2 / 2.0 + z2 * x2 / 3.0) * r - terrain_center[1],
-					pz * sqrt(1.0 - x2 / 2.0 - y2 / 2.0 + x2 * y2 / 3.0) * r - terrain_center[2]))
-				var gap := (sampler.sample(uv_min + (uv_max - uv_min) * Vector2(u, v)) - level) * height
-				if gap < -2.0:
-					colors.append(Color(0.1, 0.4, 1.0))
-				elif gap < 2.0:
-					colors.append(Color(0.1, 1.0, 0.2))
-				elif gap < 12.0:
-					colors.append(Color(1.0, 0.9, 0.1))
-				else:
-					colors.append(Color(1.0, 0.1, 0.1))
+				var sx := px * sqrt(1.0 - y2 / 2.0 - z2 / 2.0 + y2 * z2 / 3.0)
+				var sy := py * sqrt(1.0 - z2 / 2.0 - x2 / 2.0 + z2 * x2 / 3.0)
+				var sz := pz * sqrt(1.0 - x2 / 2.0 - y2 / 2.0 + x2 * y2 / 3.0)
+				var r := radius + points[i * 5 + 2] * height
+				run_positions[k] = Vector3(sx * r - terrain_center[0], sy * r - terrain_center[1], sz * r - terrain_center[2])
+				run_ups[k] = Vector3(sx, sy, sz)
 
-	if vertices.is_empty():
+			var base := vertices.size()
+			for k in range(count):
+				var i: int = first + k
+				var pos := run_positions[k]
+				var up := run_ups[k]
+				var width := points[i * 5 + 3]
+				var taper := points[i * 5 + 4]
+				var direction: Vector3
+				# Ends along their segment, so the next chunk continues exactly there
+				if k == 0:
+					var t := t_begin[first]
+					direction = run_positions[1] - run_positions[0]
+					pos = pos.lerp(run_positions[1], t)
+					up = up.lerp(run_ups[1], t)
+					width = lerpf(width, points[i * 5 + 8], t)
+					taper = lerpf(taper, points[i * 5 + 9], t)
+				elif k == count - 1:
+					var t := t_end[last]
+					direction = run_positions[k] - run_positions[k - 1]
+					pos = run_positions[k - 1].lerp(pos, t)
+					up = run_ups[k - 1].lerp(up, t)
+					width = lerpf(points[i * 5 - 2], width, t)
+					taper = lerpf(points[i * 5 - 1], taper, t)
+				else:
+					direction = run_positions[k + 1] - run_positions[k - 1]
+				up = up.normalized()
+				var game_width: float
+				if width < 0.0: # delta channel
+					game_width = maxf(-width * channel_scale, channel_min_width)
+				else:
+					game_width = maxf(minf(width, wide_from) * width_scale + maxf(width - wide_from, 0.0) * wide_scale, min_width)
+				var side := direction.cross(up).normalized() * game_width * taper * 0.5
+				vertices.append(pos - side)
+				vertices.append(pos + side)
+				normals.append(up)
+				normals.append(up)
+				tapers.append(Vector2(taper, 0.0))
+				tapers.append(Vector2(taper, 0.0))
+			for k in range(count - 1):
+				var a: int = base + k * 2
+				indices.append(a)
+				indices.append(a + 2)
+				indices.append(a + 1)
+				indices.append(a + 1)
+				indices.append(a + 2)
+				indices.append(a + 3)
+			first = last + 1
+
+	if indices.is_empty():
 		return []
 	var mesh_array := []
 	mesh_array.resize(Mesh.ARRAY_MAX)
 	mesh_array[Mesh.ARRAY_VERTEX] = vertices
-	mesh_array[Mesh.ARRAY_COLOR] = colors
+	mesh_array[Mesh.ARRAY_NORMAL] = normals
+	mesh_array[Mesh.ARRAY_TEX_UV] = tapers
+	mesh_array[Mesh.ARRAY_INDEX] = indices
 	return mesh_array
 
 # Only cells with water, at the water level. The water gets the depth of the ground under it (UV2.x)
