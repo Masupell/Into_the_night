@@ -7,6 +7,7 @@ const DETAIL_TUNED_FOR_RADIUS := 5000.0
 const MORPH_FORMAT := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 const WATER_FORMAT := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
 const NO_MORPH := -1000.0
+const RIVER_ABOVE_WATER := 0.05
 
 var water_mesh_instance: MeshInstance3D
 var river_mesh_instance: MeshInstance3D
@@ -209,12 +210,14 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 	var heights = PackedVector2Array() # UV2: height, moisture
 	var water_levels = PackedFloat32Array()
 	var surface_ratios = PackedFloat32Array() # height with detail
+	var natural_ratios := PackedFloat32Array() # same before the river carving, the lakes keep their own shape
 
 	vertices.resize(total_vertices_all)
 	normals.resize(total_vertices_all)
 	heights.resize(total_vertices_all)
 	water_levels.resize(total_vertices_all)
 	surface_ratios.resize(total_vertices_all)
+	natural_ratios.resize(total_vertices_all)
 
 	var sphere_points_cache = PackedFloat64Array() # for the water
 	sphere_points_cache.resize(total_vertices * 3)
@@ -297,6 +300,7 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 			sphere_points[e] = Vector3(sx, sy, sz)
 
 	var surfaces := surface_heights(detail_noise, sphere_points, macro_ratios, waters, height, detail_scale)
+	var natural_surfaces := surfaces.duplicate()
 	surfaces = carve_river_beds(sampler.tile, river_half_widths, uv_min, uv_max, corners, grid_size, ext_cache, surfaces, waters, tile_of, 0, radius, height, river_bed_depth, river_bank_slope, river_bank_reach)
 	for k in range(mini(edge_samplers.size(), edge_river_half_widths.size())):
 		surfaces = carve_river_beds(edge_samplers[k][1].tile, edge_river_half_widths[k], uv_min, uv_max, corners, grid_size, ext_cache, surfaces, waters, tile_of, k + 1, radius, height, river_bed_depth, river_bank_slope, river_bank_reach)
@@ -326,6 +330,7 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 				max_surface = maxf(max_surface, water_level * height)
 			water_levels[idx] = water_level
 			surface_ratios[idx] = surface / height
+			natural_ratios[idx] = natural_surfaces[e] / height
 			vertices[idx] = positions[e]
 			ups[idx] = sphere_points[e].normalized()
 			heights[idx] = Vector2(macro_height_ratio, moistures[idx])
@@ -373,6 +378,7 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 			heights[curr_idx] = heights[prev_idx].lerp(heights[next_idx], 0.5)
 			water_levels[curr_idx] = (water_levels[prev_idx] + water_levels[next_idx]) * 0.5
 			surface_ratios[curr_idx] = (surface_ratios[prev_idx] + surface_ratios[next_idx]) * 0.5
+			natural_ratios[curr_idx] = (natural_ratios[prev_idx] + natural_ratios[next_idx]) * 0.5
 
 	# Geomorphing: offset to the parent's surface (xyz) and height (w), the shader slides it to the real one.
 	# In between vertices take the average of their neighbours on the parent edge. Borders don't morph
@@ -460,7 +466,7 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 		water_custom[i * 3 + 2] = surface_morphs[i]
 	mesh_array[Mesh.ARRAY_CUSTOM1] = water_custom
 
-	var water_data = calculate_water_mesh(grid, grid_size, radius, height, terrain_center, sphere_points_cache, heights, water_levels)
+	var water_data = calculate_water_mesh(grid, grid_size, radius, height, terrain_center, sphere_points_cache, natural_ratios, water_levels)
 
 
 	return {
@@ -615,9 +621,10 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 					var half := lerpf(half_a, half_b, t)
 					if distance > half + bank_reach:
 						continue
-					var level := lerpf(level_a, level_b, t)
+					var level := maxf(lerpf(level_a, level_b, t), waters[e] * height + RIVER_ABOVE_WATER) # same as the ribbon
 					var cap := maxf(level - bed_depth * lerpf(taper_a, taper_b, t), level + (distance - half) * bank_slope)
-					cap = maxf(cap, waters[e] * height) # not under a lake next to it
+					if distance > half:
+						cap = maxf(cap, waters[e] * height) # banks not under a lake next to it, the bed can be, the lake water fills it
 					if cap < surfaces[e]:
 						surfaces[e] = cap
 	return surfaces
@@ -677,10 +684,14 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	var normals := PackedVector3Array()
 	var sides := PackedFloat32Array() # tangent, across the river, for minimum width on screen
 	var tapers := PackedVector2Array() # UV: taper, -1..1 across
-	var half_widths_out := PackedVector2Array() # UV2: half width
+	var half_widths_out := PackedVector2Array() # UV2: half width, depth of a lake under it (under 0 on land)
+	var ground_sampler := TerrainSampler.new(tile)
+	var water_step := float(TerrainTile.WATER_SIZE - 1)
+	var above_water := RIVER_ABOVE_WATER / height
 	var indices := PackedInt32Array()
 	var run_positions := PackedVector3Array()
 	var run_ups := PackedVector3Array()
+	var run_lake_depths := PackedFloat32Array()
 	for piece in range(tile.river_pieces):
 		var last_segment: int = tile.river_starts[piece + 1] - 2
 		var first: int = tile.river_starts[piece]
@@ -696,6 +707,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 			var count: int = last - first + 2
 			run_positions.resize(count)
 			run_ups.resize(count)
+			run_lake_depths.resize(count)
 			for k in range(count):
 				var i: int = first + k
 				var u := (points[i * 5] - x_min) / (x_max - x_min)
@@ -709,7 +721,15 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				var sx := px * sqrt(1.0 - y2 / 2.0 - z2 / 2.0 + y2 * z2 / 3.0)
 				var sy := py * sqrt(1.0 - z2 / 2.0 - x2 / 2.0 + z2 * x2 / 3.0)
 				var sz := pz * sqrt(1.0 - x2 / 2.0 - y2 / 2.0 + x2 * y2 / 3.0)
-				var r := radius + points[i * 5 + 2] * height
+				var wx := clampf(points[i * 5] * water_step, 0.0, water_step - 0.001)
+				var wy := clampf(points[i * 5 + 1] * water_step, 0.0, water_step - 0.001)
+				var w0: int = int(wx) + int(wy) * TerrainTile.WATER_SIZE
+				var fx := wx - floorf(wx)
+				var fy := wy - floorf(wy)
+				var water := lerpf(lerpf(tile.water[w0], tile.water[w0 + 1], fx), lerpf(tile.water[w0 + TerrainTile.WATER_SIZE], tile.water[w0 + TerrainTile.WATER_SIZE + 1], fx), fy)
+				var r := radius + maxf(points[i * 5 + 2], water + above_water) * height
+				var ground := ground_sampler.sample((Vector2(points[i * 5], points[i * 5 + 1]) + Vector2(tile.tile_x, tile.tile_y)) / n)
+				run_lake_depths[k] = (water - ground) * height
 				run_positions[k] = Vector3(sx * r - terrain_center[0], sy * r - terrain_center[1], sz * r - terrain_center[2])
 				run_ups[k] = Vector3(sx, sy, sz)
 
@@ -720,6 +740,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				var up := run_ups[k]
 				var half := half_widths[i]
 				var taper := points[i * 5 + 4]
+				var lake_depth := run_lake_depths[k]
 				var direction: Vector3
 				# Ends along their segment, so the next chunk continues exactly there
 				if k == 0:
@@ -733,6 +754,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					up = up.lerp(run_ups[1], t)
 					half = lerpf(half, half_widths[i + 1], t)
 					taper = lerpf(taper, points[i * 5 + 9], t)
+					lake_depth = lerpf(lake_depth, run_lake_depths[1], t)
 				elif k == count - 1:
 					var t := t_end[last]
 					direction = run_positions[k] - run_positions[k - 1]
@@ -744,6 +766,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					up = run_ups[k - 1].lerp(up, t)
 					half = lerpf(half_widths[i - 1], half, t)
 					taper = lerpf(points[i * 5 - 1], taper, t)
+					lake_depth = lerpf(run_lake_depths[k - 1], lake_depth, t)
 				else:
 					direction = run_positions[k + 1] - run_positions[k - 1]
 				up = up.normalized()
@@ -757,8 +780,8 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				sides.append_array([across.x, across.y, across.z, 1.0, across.x, across.y, across.z, 1.0])
 				tapers.append(Vector2(taper, -1.0))
 				tapers.append(Vector2(taper, 1.0))
-				half_widths_out.append(Vector2(half, 0.0))
-				half_widths_out.append(Vector2(half, 0.0))
+				half_widths_out.append(Vector2(half, lake_depth))
+				half_widths_out.append(Vector2(half, lake_depth))
 			for k in range(count - 1):
 				var a: int = base + k * 2
 				indices.append(a)
@@ -818,7 +841,8 @@ static func river_point_position(points: PackedFloat32Array, i: int, x_min: floa
 	return Vector3(s.x * r - terrain_center[0], s.y * r - terrain_center[1], s.z * r - terrain_center[2])
 
 # Only cells with water, at the water level. The water gets the depth of the ground under it (UV2.x)
-static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float, height: float, terrain_center: PackedFloat64Array, sphere_points_cache: PackedFloat64Array, terrain_heights: PackedVector2Array, water_levels: PackedFloat32Array) -> Dictionary:
+# The ground with the detail noise, but not the river carving: inside the river ribbons the rivers draw
+static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float, height: float, terrain_center: PackedFloat64Array, sphere_points_cache: PackedFloat64Array, terrain_heights: PackedFloat32Array, water_levels: PackedFloat32Array) -> Dictionary:
 	var num_vertices = grid_size + 1
 	var total_vertices = num_vertices * num_vertices
 
@@ -827,7 +851,7 @@ static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float,
 	wet.resize(total_vertices)
 	var wet_count := 0
 	for idx in range(total_vertices):
-		if water_levels[idx] > terrain_heights[idx].x - 0.1:
+		if water_levels[idx] > terrain_heights[idx] - 0.1:
 			wet[idx] = 1
 			wet_count += 1
 	if wet_count == 0:
@@ -866,11 +890,11 @@ static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float,
 		var sz := sphere_points_cache[idx * 3 + 2]
 
 		# flat at the water level, but not too far under the ground
-		var ground := terrain_heights[idx].x
+		var ground := terrain_heights[idx]
 		var r := radius + maxf(water_levels[idx], ground - 1.0) * height
 		vertices[idx] = Vector3(sx * r - terrain_center[0], sy * r - terrain_center[1], sz * r - terrain_center[2])
 		normals[idx] = Vector3(sx, sy, sz)
-		depths[idx] = Vector2(maxf(0.0, (water_levels[idx] - ground) * height), 0.0)
+		depths[idx] = Vector2((water_levels[idx] - ground) * height, 0.0) # under 0 on land, the shore is where it crosses
 
 	mesh_array[Mesh.ARRAY_VERTEX] = vertices
 	mesh_array[Mesh.ARRAY_INDEX] = indices

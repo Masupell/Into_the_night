@@ -177,10 +177,11 @@ func _ready() -> void:
 
 	water_material = ShaderMaterial.new()
 	water_material.shader = preload("res://Planet/water.gdshader")
-	water_material.render_priority = -1
 
 	river_material = ShaderMaterial.new()
-	river_material.shader = preload("res://Planet/river.gdshader")
+	river_material.shader = preload("res://Planet/water.gdshader")
+	river_material.set_shader_parameter("is_river", true)
+	river_material.render_priority = -1 # before the lakes, inside the ribbons the rivers draw (stencil)
 	_update_river_bed()
 
 	atmosphere = MeshInstance3D.new()
@@ -366,8 +367,10 @@ func _update_river_bed():
 # 1 normal, 2 through the ground, 3 hidden
 func set_river_view(view: int):
 	river_view = view
-	river_material.shader = preload("res://Planet/river_xray.gdshader") if view == 2 else preload("res://Planet/river.gdshader")
-	river_material.render_priority = 100 if view == 2 else 0
+	river_material.shader = preload("res://Planet/river_xray.gdshader") if view == 2 else preload("res://Planet/water.gdshader")
+	river_material.set_shader_parameter("is_river", true)
+	_update_river_bed()
+	river_material.render_priority = 100 if view == 2 else -1
 	for chunk: Chunk in chunk_container.get_children():
 		if chunk.river_mesh_instance:
 			chunk.river_mesh_instance.visible = view != 3

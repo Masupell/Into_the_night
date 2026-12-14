@@ -54,13 +54,8 @@ uniform float sky_light = 0.3;
 uniform vec3 sun_dir = vec3(0.0, 0.0, 1.0);
 uniform vec3 planet_center;
 
-// Water color is done here on the ground, the depth buffer can't separate it from shallow ground further away.
-// The water mesh only adds the reflection
 uniform float planet_radius;
 uniform float max_height;
-uniform vec3 water_shallow : source_color = vec3(0.1, 0.7, 0.95);
-uniform vec3 water_deep : source_color = vec3(0.04, 0.2, 0.7);
-uniform float water_depth_scale = 8.0; // meters until it is opaque
 
 
 //float hash3D(vec3 p) // fast 3d hash function I got
@@ -148,21 +143,6 @@ void fragment()
 	    vec2 edge_top_right = smoothstep(vec2(1.0), vec2(1.0) - pixel_width, UV);
 	    float is_border = 1.0 - (edge_bottom_left.x * edge_bottom_left.y * edge_top_right.x * edge_top_right.y);
 	    final_albedo = mix(final_albedo, vec3(1.0, 1.0, 1.0), is_border);
-	}
-
-	float camera_height = length(CAMERA_POSITION_WORLD - planet_center) - planet_radius;
-	float ground_depth = (v_water - v_surface) * max_height;
-	if (ground_depth > 0.0 && camera_height > v_water * max_height && !show_lod && !show_borders)
-	{
-		// Beer-Lambert approximation
-		vec3 view_dir = normalize(v_world_pos - CAMERA_POSITION_WORLD);
-		float cos_view = max(dot(-view_dir, up), 0.01);
-		float depth_factor = 1.0 - exp(-ground_depth / cos_view / water_depth_scale);
-		float cover = mix(0.45, 1.0, depth_factor);
-		final_albedo = mix(final_albedo, mix(water_shallow, water_deep, depth_factor), cover);
-		// deeper water is lit like a flat surface
-		vec3 up_view = (VIEW_MATRIX * vec4(up, 0.0)).xyz;
-		NORMAL = normalize(mix(NORMAL, up_view, cover));
 	}
 
 	ALBEDO = final_albedo;
