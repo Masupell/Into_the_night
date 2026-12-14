@@ -676,7 +676,8 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var tapers := PackedVector2Array() # UV: taper, -1..1 across
-	var half_widths_out := PackedVector2Array() # UV2
+	var half_widths_out := PackedVector2Array() # UV2: half width, height above the water
+	var water_step := float(TerrainTile.WATER_SIZE - 1)
 	var indices := PackedInt32Array()
 	var run_positions := PackedVector3Array()
 	var run_ups := PackedVector3Array()
@@ -719,6 +720,9 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				var up := run_ups[k]
 				var half := half_widths[i]
 				var taper := points[i * 5 + 4]
+				var tx := points[i * 5]
+				var ty := points[i * 5 + 1]
+				var level := points[i * 5 + 2]
 				var direction: Vector3
 				# Ends along their segment, so the next chunk continues exactly there
 				if k == 0:
@@ -732,6 +736,9 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					up = up.lerp(run_ups[1], t)
 					half = lerpf(half, half_widths[i + 1], t)
 					taper = lerpf(taper, points[i * 5 + 9], t)
+					tx = lerpf(tx, points[i * 5 + 5], t)
+					ty = lerpf(ty, points[i * 5 + 6], t)
+					level = lerpf(level, points[i * 5 + 7], t)
 				elif k == count - 1:
 					var t := t_end[last]
 					direction = run_positions[k] - run_positions[k - 1]
@@ -743,9 +750,20 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					up = run_ups[k - 1].lerp(up, t)
 					half = lerpf(half_widths[i - 1], half, t)
 					taper = lerpf(points[i * 5 - 1], taper, t)
+					tx = lerpf(points[i * 5 - 5], tx, t)
+					ty = lerpf(points[i * 5 - 4], ty, t)
+					level = lerpf(points[i * 5 - 3], level, t)
 				else:
 					direction = run_positions[k + 1] - run_positions[k - 1]
 				up = up.normalized()
+
+				var wx := clampf(tx * water_step, 0.0, water_step - 0.001)
+				var wy := clampf(ty * water_step, 0.0, water_step - 0.001)
+				var w0: int = int(wx) + int(wy) * TerrainTile.WATER_SIZE
+				var fx := wx - floorf(wx)
+				var fy := wy - floorf(wy)
+				var water := lerpf(lerpf(tile.water[w0], tile.water[w0 + 1], fx), lerpf(tile.water[w0 + TerrainTile.WATER_SIZE], tile.water[w0 + TerrainTile.WATER_SIZE + 1], fx), fy)
+				var above_water := (level - water) * height
 				var side := direction.cross(up).normalized() * half
 				vertices.append(pos - side)
 				vertices.append(pos + side)
@@ -753,8 +771,8 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				normals.append(up)
 				tapers.append(Vector2(taper, -1.0))
 				tapers.append(Vector2(taper, 1.0))
-				half_widths_out.append(Vector2(half, 0.0))
-				half_widths_out.append(Vector2(half, 0.0))
+				half_widths_out.append(Vector2(half, above_water))
+				half_widths_out.append(Vector2(half, above_water))
 			for k in range(count - 1):
 				var a: int = base + k * 2
 				indices.append(a)

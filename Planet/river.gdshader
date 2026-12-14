@@ -10,22 +10,25 @@ uniform vec3 sky_color : source_color = vec3(0.45, 0.6, 0.85);
 uniform float sky_light = 0.3;
 
 uniform float end_fade = 0.5;
+uniform float water_fade = 0.3; // meters above a lake or the sea
 uniform vec3 sun_dir = vec3(0.0, 0.0, 1.0);
 
 uniform float bed_depth = 1.5;
 uniform float bank_slope = 0.5;
 
 varying float v_half_width;
+varying float v_above_water;
 
 void vertex()
 {
 	v_half_width = UV2.x;
+	v_above_water = UV2.y;
 }
 
 void fragment()
 {
-	float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	if (smoothstep(0.0, end_fade, UV.x) < noise)
+	float fade = smoothstep(0.0, end_fade, UV.x) * smoothstep(0.0, water_fade, v_above_water);
+	if (fade <= 0.0)
 	{
 		discard;
 	}
@@ -38,12 +41,12 @@ void fragment()
 	float cover = mix(0.45, 1.0, depth_factor) * smoothstep(0.0, 0.05, depth);
 	vec3 water = mix(water_shallow, water_deep, depth_factor);
 
-	float fresnel = base_reflectance + (1.0 - base_reflectance) * pow(1.0 - cos_view, 5.0); // Schlick
+	float fresnel = base_reflectance + (1.0 - base_reflectance) * pow(1.0 - cos_view, 5.0);
 	float alpha = fresnel + (1.0 - fresnel) * cover;
 	vec3 color = (reflection_color * fresnel + water * cover * (1.0 - fresnel)) / max(alpha, 0.001);
 
 	ALBEDO = color;
-	ALPHA = alpha;
+	ALPHA = alpha * fade;
 	ROUGHNESS = 0.1;
 	SPECULAR = 0.9;
 
