@@ -57,6 +57,18 @@ var detail_noise := FastNoiseLite.new()
 	set(value):
 		river_channel_min_width = value
 		_rebuild_chunks()
+@export var river_bed_depth: float = 1.5:
+	set(value):
+		river_bed_depth = value
+		_rebuild_chunks()
+@export var river_bank_slope: float = 0.5:
+	set(value):
+		river_bank_slope = value
+		_rebuild_chunks()
+@export var river_bank_reach: float = 30.0:
+	set(value):
+		river_bank_reach = value
+		_rebuild_chunks()
 @export var min_vertex_spacing: float = 1.0 # meters, no finer detail in the data anyway
 var lod_level_limit: int
 @export var terrain_max_tile_level: int = 6 # baked tiles bring their own
