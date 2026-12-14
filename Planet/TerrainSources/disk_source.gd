@@ -18,6 +18,7 @@ var water_tile_bytes: int
 var water_level_offsets: PackedInt64Array
 # Rivers, empty path for none
 var rivers_path := ""
+const RIVER_MARGIN := 0.1 # of a tile
 var river_first_entries: PackedInt32Array
 
 func _init(_path: String, _meters_per_unit: float, _moisture_path := "", _water_path := "", _rivers_path := "") -> void:
@@ -112,10 +113,29 @@ func fill_water(tile: TerrainTile) -> void:
 func fill_rivers(tile: TerrainTile) -> void:
 	if rivers_path == "":
 		return
-	var n := tile.tiles_per_face
-	var index := (tile.face * n + tile.tile_y) * n + tile.tile_x
-
 	var file := FileAccess.open(rivers_path, FileAccess.READ)
+	var points := PackedFloat32Array()
+	var starts := PackedInt32Array()
+	read_river_tile(file, tile, 0, 0, points, starts)
+	var own_pieces := starts.size()
+	var n := tile.tiles_per_face
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var x := tile.tile_x + dx
+			var y := tile.tile_y + dy
+			if (dx != 0 or dy != 0) and x >= 0 and y >= 0 and x < n and y < n:
+				read_river_tile(file, tile, dx, dy, points, starts)
+	if starts.is_empty():
+		return
+	@warning_ignore("integer_division")
+	starts.append(points.size() / 5)
+	tile.river_points = points
+	tile.river_starts = starts
+	tile.river_pieces = own_pieces
+
+func read_river_tile(file: FileAccess, tile: TerrainTile, dx: int, dy: int, points: PackedFloat32Array, starts: PackedInt32Array) -> void:
+	var n := tile.tiles_per_face
+	var index := (tile.face * n + tile.tile_y + dy) * n + tile.tile_x + dx
 	file.seek((river_first_entries[tile.level] + index) * 8)
 	var offset := file.get_32()
 	var size := file.get_32()
@@ -124,26 +144,39 @@ func fill_rivers(tile: TerrainTile) -> void:
 	file.seek(offset)
 	var bytes := file.get_buffer(size)
 
-	var points := PackedFloat32Array()
-	@warning_ignore("integer_division")
-	points.resize(size / 9 * 5) # 9 bytes become 5 floats
-	var starts := PackedInt32Array()
-	var count := 0
+	var piece := PackedFloat32Array()
 	var p := 0
 	while p < size:
 		var vertices := bytes.decode_u16(p)
 		p += 2
-		starts.append(count)
+		piece.resize(vertices * 5)
 		for i in range(vertices):
 			var taper := bytes[p + 8]
-			points[count * 5] = bytes.decode_u16(p) / 65535.0
-			points[count * 5 + 1] = bytes.decode_u16(p + 2) / 65535.0
-			points[count * 5 + 2] = bytes.decode_s16(p + 4) / meters_per_unit
-			points[count * 5 + 3] = bytes.decode_u16(p + 6) * (-1.0 if taper >= 128 else 1.0)
-			points[count * 5 + 4] = (taper & 127) / 127.0
-			count += 1
+			piece[i * 5] = bytes.decode_u16(p) / 65535.0 + dx
+			piece[i * 5 + 1] = bytes.decode_u16(p + 2) / 65535.0 + dy
+			piece[i * 5 + 2] = bytes.decode_s16(p + 4) / meters_per_unit
+			piece[i * 5 + 3] = bytes.decode_u16(p + 6) * (-1.0 if taper >= 128 else 1.0)
+			piece[i * 5 + 4] = (taper & 127) / 127.0
 			p += 9
-	starts.append(count)
-	points.resize(count * 5)
-	tile.river_points = points
-	tile.river_starts = starts
+		if dx == 0 and dy == 0:
+			@warning_ignore("integer_division")
+			starts.append(points.size() / 5)
+			points.append_array(piece)
+			continue
+		# runs of segments near the tile
+		var run_start := -1
+		for i in range(vertices):
+			var near := false
+			if i < vertices - 1:
+				var ax := piece[i * 5]
+				var ay := piece[i * 5 + 1]
+				var bx := piece[i * 5 + 5]
+				var by := piece[i * 5 + 6]
+				near = maxf(ax, bx) > -RIVER_MARGIN and minf(ax, bx) < 1.0 + RIVER_MARGIN and maxf(ay, by) > -RIVER_MARGIN and minf(ay, by) < 1.0 + RIVER_MARGIN
+			if near and run_start == -1:
+				run_start = i
+			elif not near and run_start != -1:
+				@warning_ignore("integer_division")
+				starts.append(points.size() / 5)
+				points.append_array(piece.slice(run_start * 5, (i + 1) * 5))
+				run_start = -1

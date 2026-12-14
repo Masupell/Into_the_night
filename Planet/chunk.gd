@@ -177,7 +177,10 @@ func apply_generation_results(total_data: Dictionary):
 
 static func generate_chunk_data(chunk_instance: Chunk, gen_id: int, detail_noise: FastNoiseLite, sampler: TerrainSampler, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, grid_size: int, radius: float, height: float, stitch_north: bool, stitch_south: bool, stitch_east: bool, stitch_west: bool, skirt_depth: float, morph_from_parent: bool, edge_samplers: Array, river_width_scale: float, river_wide_scale: float, river_wide_from: float, river_min_width: float, river_channel_scale: float, river_channel_min_width: float, river_bed_depth: float, river_bank_slope: float, river_bank_reach: float):
 	var half_widths := river_half_widths(sampler.tile, river_width_scale, river_wide_scale, river_wide_from, river_min_width, river_channel_scale, river_channel_min_width)
-	var data = calculate_terrain_mesh(detail_noise, sampler, uv_min, uv_max, corners, terrain_center, grid_size, radius, height, stitch_north, stitch_south, stitch_east, stitch_west, skirt_depth, morph_from_parent, edge_samplers, half_widths, river_bed_depth, river_bank_slope, river_bank_reach)
+	var edge_half_widths := []
+	for entry in edge_samplers:
+		edge_half_widths.append(river_half_widths(entry[1].tile, river_width_scale, river_wide_scale, river_wide_from, river_min_width, river_channel_scale, river_channel_min_width))
+	var data = calculate_terrain_mesh(detail_noise, sampler, uv_min, uv_max, corners, terrain_center, grid_size, radius, height, stitch_north, stitch_south, stitch_east, stitch_west, skirt_depth, morph_from_parent, edge_samplers, half_widths, river_bed_depth, river_bank_slope, river_bank_reach, edge_half_widths)
 	var total_data = {
 		"gen_id": gen_id,
 		"center": terrain_center,
@@ -190,7 +193,7 @@ static func generate_chunk_data(chunk_instance: Chunk, gen_id: int, detail_noise
 	}
 	chunk_instance.task_result = total_data
 
-static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: TerrainSampler, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, grid_size: int, radius: float, height: float, stitch_north: bool, stitch_south: bool, stitch_east: bool, stitch_west: bool, skirt_depth: float, morph_from_parent: bool = false, edge_samplers: Array = [], river_half_widths: PackedFloat32Array = PackedFloat32Array(), river_bed_depth: float = 0.0, river_bank_slope: float = 1.0, river_bank_reach: float = 0.0) -> Dictionary:
+static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: TerrainSampler, uv_min: Vector2, uv_max: Vector2, corners: Array, terrain_center: PackedFloat64Array, grid_size: int, radius: float, height: float, stitch_north: bool, stitch_south: bool, stitch_east: bool, stitch_west: bool, skirt_depth: float, morph_from_parent: bool = false, edge_samplers: Array = [], river_half_widths: PackedFloat32Array = PackedFloat32Array(), river_bed_depth: float = 0.0, river_bank_slope: float = 1.0, river_bank_reach: float = 0.0, edge_river_half_widths: Array = []) -> Dictionary:
 	var mesh_array = []
 	mesh_array.resize(Mesh.ARRAY_MAX)
 
@@ -233,7 +236,10 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 	var moistures := sampler.sample_moisture_grid(uv_min, uv_max, grid_size)
 	var waters := sampler.sample_water_grid(uv_min, uv_max, grid_size, 1)
 	# Edges next to a coarser tile use its data, so both sides get the same surface
-	for entry in edge_samplers:
+	var tile_of := PackedByteArray() # 0 own tile, else edge sampler + 1, for the river beds
+	tile_of.resize(ext_count)
+	for k in range(edge_samplers.size()):
+		var entry: Array = edge_samplers[k]
 		var edge_sampler: TerrainSampler = entry[1]
 		for i in range(1 if entry[0] >= 4 else num_vertices):
 			var x: int = i
@@ -250,6 +256,7 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 			var uv := uv_min + (uv_max - uv_min) * Vector2(x, y) / grid_size
 			macro_ratios[e] = edge_sampler.sample(uv)
 			waters[e] = edge_sampler.sample_water(uv)
+			tile_of[e] = k + 1
 
 	var sphere_points := PackedVector3Array()
 	sphere_points.resize(ext_count)
@@ -290,7 +297,9 @@ static func calculate_terrain_mesh(detail_noise: FastNoiseLite, sampler: Terrain
 			sphere_points[e] = Vector3(sx, sy, sz)
 
 	var surfaces := surface_heights(detail_noise, sphere_points, macro_ratios, waters, height, detail_scale)
-	surfaces = carve_river_beds(sampler.tile, river_half_widths, uv_min, uv_max, corners, grid_size, ext_cache, surfaces, waters, radius, height, river_bed_depth, river_bank_slope, river_bank_reach)
+	surfaces = carve_river_beds(sampler.tile, river_half_widths, uv_min, uv_max, corners, grid_size, ext_cache, surfaces, waters, tile_of, 0, radius, height, river_bed_depth, river_bank_slope, river_bank_reach)
+	for k in range(mini(edge_samplers.size(), edge_river_half_widths.size())):
+		surfaces = carve_river_beds(edge_samplers[k][1].tile, edge_river_half_widths[k], uv_min, uv_max, corners, grid_size, ext_cache, surfaces, waters, tile_of, k + 1, radius, height, river_bed_depth, river_bank_slope, river_bank_reach)
 
 	var ups := PackedVector3Array()
 	ups.resize(total_vertices)
@@ -508,7 +517,7 @@ static func river_half_widths(tile: TerrainTile, width_scale: float, wide_scale:
 		result[i] = game_width * points[i * 5 + 4] * 0.5
 	return result
 
-static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array, uv_min: Vector2, uv_max: Vector2, corners: Array, grid_size: int, ext_cache: PackedFloat64Array, surfaces: PackedFloat32Array, waters: PackedFloat32Array, radius: float, height: float, bed_depth: float, bank_slope: float, bank_reach: float) -> PackedFloat32Array:
+static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array, uv_min: Vector2, uv_max: Vector2, corners: Array, grid_size: int, ext_cache: PackedFloat64Array, surfaces: PackedFloat32Array, waters: PackedFloat32Array, tile_of: PackedByteArray, this_tile: int, radius: float, height: float, bed_depth: float, bank_slope: float, bank_reach: float) -> PackedFloat32Array:
 	if half_widths.is_empty() or tile.river_starts.is_empty():
 		return surfaces
 	var n := float(tile.tiles_per_face)
@@ -588,7 +597,7 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 			for gy in range(from_y, to_y + 1):
 				for gx in range(from_x, to_x + 1):
 					var e: int = gx + gy * ext_size
-					if surfaces[e] <= waters[e] * height:
+					if tile_of[e] != this_tile or surfaces[e] <= waters[e] * height:
 						continue
 					var vx := ext_cache[e * 3] - ax
 					var vy := ext_cache[e * 3 + 1] - ay
@@ -608,6 +617,7 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 						continue
 					var level := lerpf(level_a, level_b, t)
 					var cap := maxf(level - bed_depth * lerpf(taper_a, taper_b, t), level + (distance - half) * bank_slope)
+					cap = maxf(cap, waters[e] * height) # not under a lake next to it
 					if cap < surfaces[e]:
 						surfaces[e] = cap
 	return surfaces
@@ -634,7 +644,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	t_begin.resize(point_count)
 	t_end.resize(point_count)
 	var any_inside := false
-	for piece in range(tile.river_starts.size() - 1):
+	for piece in range(tile.river_pieces):
 		for i in range(tile.river_starts[piece], tile.river_starts[piece + 1] - 1):
 			var ax := points[i * 5]
 			var ay := points[i * 5 + 1]
@@ -669,7 +679,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	var indices := PackedInt32Array()
 	var run_positions := PackedVector3Array()
 	var run_ups := PackedVector3Array()
-	for piece in range(tile.river_starts.size() - 1):
+	for piece in range(tile.river_pieces):
 		var last_segment: int = tile.river_starts[piece + 1] - 2
 		var first: int = tile.river_starts[piece]
 		while first <= last_segment:

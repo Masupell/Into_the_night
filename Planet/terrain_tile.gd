@@ -23,6 +23,7 @@ var water: PackedFloat32Array
 var river_points: PackedFloat32Array
 # First point of each piece, the last entry is the end
 var river_starts: PackedInt32Array
+var river_pieces: int = 0
 
 func _init(_face: int, _level: int, _tile_x: int, _tile_y: int, _size: int) -> void:
 	face = _face
