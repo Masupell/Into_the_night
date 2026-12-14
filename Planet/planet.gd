@@ -253,7 +253,10 @@ func _process(delta: float) -> void:
 		mat.set_shader_parameter("sun_dir", sun_dir)
 	terrain_material.set_shader_parameter("sun_dir", sun_dir)
 	river_material.set_shader_parameter("sun_dir", sun_dir)
+	water_material.set_shader_parameter("sun_dir", sun_dir)
 	terrain_material.set_shader_parameter("planet_center", global_position)
+	river_material.set_shader_parameter("planet_center", global_position)
+	water_material.set_shader_parameter("planet_center", global_position)
 	update_star_visibility(sun_dir, delta)
 
 # Wait for running tasks, otherwise they write into freed chunks

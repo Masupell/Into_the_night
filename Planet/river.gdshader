@@ -1,5 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_always, cull_back;
+stencil_mode read, write, compare_not_equal, 1; // each pixel once, overlaps don't add up
+
+#include "res://Planet/water_surface.gdshaderinc"
 
 uniform vec3 water_shallow : source_color = vec3(0.1, 0.7, 0.95);
 uniform vec3 water_deep : source_color = vec3(0.04, 0.2, 0.7);
@@ -11,16 +14,17 @@ uniform float sky_light = 0.3;
 
 uniform float end_fade = 0.5;
 uniform float water_fade = 0.3; // meters above a lake or the sea
-uniform vec3 sun_dir = vec3(0.0, 0.0, 1.0);
 
 uniform float bed_depth = 1.5;
 uniform float bank_slope = 0.5;
 
 varying float v_half_width;
 varying float v_above_water;
+varying vec3 v_world_pos;
 
 void vertex()
 {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_half_width = UV2.x;
 	v_above_water = UV2.y;
 }
@@ -36,6 +40,7 @@ void fragment()
 	float to_edge = (1.0 - abs(UV.y)) * v_half_width;
 	float depth = max(min(bed_depth * UV.x, to_edge * bank_slope), 0.0);
 
+	vec3 up = normalize(v_world_pos - planet_center);
 	float cos_view = clamp(dot(normalize(-VERTEX), NORMAL), 0.01, 1.0);
 	float depth_factor = 1.0 - exp(-depth / cos_view / water_depth_scale);
 	float cover = mix(0.45, 1.0, depth_factor) * smoothstep(0.0, 0.05, depth);
@@ -45,12 +50,14 @@ void fragment()
 	float alpha = fresnel + (1.0 - fresnel) * cover;
 	vec3 color = (reflection_color * fresnel + water * cover * (1.0 - fresnel)) / max(alpha, 0.001);
 
+	float glint = sun_glint(v_world_pos, up, CAMERA_POSITION_WORLD) * smoothstep(0.0, 0.05, depth);
+	alpha += (1.0 - alpha) * min(glint, 1.0);
+
 	ALBEDO = color;
 	ALPHA = alpha * fade;
 	ROUGHNESS = 0.1;
 	SPECULAR = 0.9;
 
-	vec3 up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	float daylight = smoothstep(-0.1, 0.15, dot(up, sun_dir));
-	EMISSION = color * sky_color * sky_light * daylight;
+	EMISSION = color * sky_color * sky_light * daylight + glint_color * glint / max(alpha, 0.001);
 }
