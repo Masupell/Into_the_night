@@ -18,6 +18,9 @@ uniform float water_fade = 0.3; // meters above a lake or the sea
 uniform float bed_depth = 1.5;
 uniform float bank_slope = 0.5;
 
+uniform float pull_from = 300.0;
+uniform float pull_per_meter = 0.003;
+
 varying float v_half_width;
 varying float v_above_water;
 varying vec3 v_world_pos;
@@ -27,6 +30,11 @@ void vertex()
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_half_width = UV2.x;
 	v_above_water = UV2.y;
+
+	vec3 view_pos = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float distance = length(view_pos);
+	view_pos -= view_pos / distance * max(distance - pull_from, 0.0) * pull_per_meter;
+	POSITION = PROJECTION_MATRIX * vec4(view_pos, 1.0);
 }
 
 void fragment()
