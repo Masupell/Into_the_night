@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_always, cull_back;
+stencil_mode write, compare_always, 1;
 
 #include "res://Planet/water_surface.gdshaderinc"
 
@@ -18,6 +19,10 @@ void vertex()
 
 void fragment()
 {
+	if (v_depth <= 0.0)
+	{
+		discard;
+	}
 	vec3 up = normalize(v_world_pos - planet_center);
 	float cos_view = clamp(dot(normalize(-VERTEX), NORMAL), 0.0, 1.0);
 	float fresnel = base_reflectance + (1.0 - base_reflectance) * pow(1.0 - cos_view, 5.0); // Schlick

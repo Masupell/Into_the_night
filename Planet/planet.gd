@@ -177,6 +177,7 @@ func _ready() -> void:
 
 	water_material = ShaderMaterial.new()
 	water_material.shader = preload("res://Planet/water.gdshader")
+	water_material.render_priority = -1
 
 	river_material = ShaderMaterial.new()
 	river_material.shader = preload("res://Planet/river.gdshader")

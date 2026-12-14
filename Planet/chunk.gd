@@ -168,7 +168,7 @@ func apply_generation_results(total_data: Dictionary):
 			river_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(river_mesh_instance)
 		var river_mesh = ArrayMesh.new()
-		river_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, river_data, [], {}, Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		river_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, river_data)
 		river_mesh_instance.mesh = river_mesh
 		river_mesh_instance.material_override = planet.river_material
 		river_mesh_instance.visible = planet.river_view != 3
@@ -677,10 +677,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	var normals := PackedVector3Array()
 	var sides := PackedFloat32Array() # tangent, across the river, for minimum width on screen
 	var tapers := PackedVector2Array() # UV: taper, -1..1 across
-	var half_widths_out := PackedVector2Array() # UV2: half width, height above the water
-	var lake_depths := PackedFloat32Array() # CUSTOM0: how deep the lake under it is, 0 or less on land
-	var water_step := float(TerrainTile.WATER_SIZE - 1)
-	var height_step := float(tile.size - 1)
+	var half_widths_out := PackedVector2Array() # UV2: half width
 	var indices := PackedInt32Array()
 	var run_positions := PackedVector3Array()
 	var run_ups := PackedVector3Array()
@@ -723,9 +720,6 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				var up := run_ups[k]
 				var half := half_widths[i]
 				var taper := points[i * 5 + 4]
-				var tx := points[i * 5]
-				var ty := points[i * 5 + 1]
-				var level := points[i * 5 + 2]
 				var direction: Vector3
 				# Ends along their segment, so the next chunk continues exactly there
 				if k == 0:
@@ -739,9 +733,6 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					up = up.lerp(run_ups[1], t)
 					half = lerpf(half, half_widths[i + 1], t)
 					taper = lerpf(taper, points[i * 5 + 9], t)
-					tx = lerpf(tx, points[i * 5 + 5], t)
-					ty = lerpf(ty, points[i * 5 + 6], t)
-					level = lerpf(level, points[i * 5 + 7], t)
 				elif k == count - 1:
 					var t := t_end[last]
 					direction = run_positions[k] - run_positions[k - 1]
@@ -753,27 +744,10 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					up = run_ups[k - 1].lerp(up, t)
 					half = lerpf(half_widths[i - 1], half, t)
 					taper = lerpf(points[i * 5 - 1], taper, t)
-					tx = lerpf(points[i * 5 - 5], tx, t)
-					ty = lerpf(points[i * 5 - 4], ty, t)
-					level = lerpf(points[i * 5 - 3], level, t)
 				else:
 					direction = run_positions[k + 1] - run_positions[k - 1]
 				up = up.normalized()
 
-				var wx := clampf(tx * water_step, 0.0, water_step - 0.001)
-				var wy := clampf(ty * water_step, 0.0, water_step - 0.001)
-				var w0: int = int(wx) + int(wy) * TerrainTile.WATER_SIZE
-				var fx := wx - floorf(wx)
-				var fy := wy - floorf(wy)
-				var water := lerpf(lerpf(tile.water[w0], tile.water[w0 + 1], fx), lerpf(tile.water[w0 + TerrainTile.WATER_SIZE], tile.water[w0 + TerrainTile.WATER_SIZE + 1], fx), fy)
-				var above_water := (level - water) * height
-				var gx := clampf(tx * height_step, 0.0, height_step - 0.001)
-				var gy := clampf(ty * height_step, 0.0, height_step - 0.001)
-				var g0: int = int(gx) + int(gy) * tile.size
-				var gfx := gx - floorf(gx)
-				var gfy := gy - floorf(gy)
-				var ground := lerpf(lerpf(tile.heights[g0], tile.heights[g0 + 1], gfx), lerpf(tile.heights[g0 + tile.size], tile.heights[g0 + tile.size + 1], gfx), gfy)
-				var lake_depth := (water - ground) * height
 				var across := direction.cross(up).normalized()
 				var side := across * half
 				vertices.append(pos - side)
@@ -783,10 +757,8 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				sides.append_array([across.x, across.y, across.z, 1.0, across.x, across.y, across.z, 1.0])
 				tapers.append(Vector2(taper, -1.0))
 				tapers.append(Vector2(taper, 1.0))
-				half_widths_out.append(Vector2(half, above_water))
-				half_widths_out.append(Vector2(half, above_water))
-				lake_depths.append(lake_depth)
-				lake_depths.append(lake_depth)
+				half_widths_out.append(Vector2(half, 0.0))
+				half_widths_out.append(Vector2(half, 0.0))
 			for k in range(count - 1):
 				var a: int = base + k * 2
 				indices.append(a)
@@ -806,7 +778,6 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	mesh_array[Mesh.ARRAY_TANGENT] = sides
 	mesh_array[Mesh.ARRAY_TEX_UV] = tapers
 	mesh_array[Mesh.ARRAY_TEX_UV2] = half_widths_out
-	mesh_array[Mesh.ARRAY_CUSTOM0] = lake_depths
 	mesh_array[Mesh.ARRAY_INDEX] = indices
 	return mesh_array
 

@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_always, cull_back;
-stencil_mode read, write, compare_not_equal, 1; // each pixel once, overlaps don't add up
+stencil_mode read, write, compare_not_equal, 1;
 
 #include "res://Planet/water_surface.gdshaderinc"
 
@@ -13,10 +13,6 @@ uniform vec3 sky_color : source_color = vec3(0.45, 0.6, 0.85);
 uniform float sky_light = 0.3;
 
 uniform float end_fade = 0.5;
-uniform float water_fade = 0.3; // meters above a lake or the sea
-// Only gone where the lake really covers it, in meters of lake depth
-uniform float lake_fade_from = 0.1;
-uniform float lake_fade_to = 1.0;
 
 uniform float bed_depth = 1.5;
 uniform float bank_slope = 0.5;
@@ -27,16 +23,12 @@ uniform float pull_per_meter = 0.003;
 uniform float min_pixels = 2.0;
 
 varying float v_half_width;
-varying float v_above_water;
 varying vec3 v_world_pos;
 varying float v_coverage;
-varying float v_lake_depth;
 
 void vertex()
 {
 	v_half_width = UV2.x;
-	v_above_water = UV2.y;
-	v_lake_depth = CUSTOM0.x;
 
 	float depth = -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z;
 	float meters_per_pixel = 2.0 * depth / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
@@ -58,8 +50,7 @@ void vertex()
 
 void fragment()
 {
-	float over_lake = max(smoothstep(0.0, water_fade, v_above_water), 1.0 - smoothstep(lake_fade_from, lake_fade_to, v_lake_depth));
-	float fade = smoothstep(0.0, end_fade, UV.x) * over_lake;
+	float fade = smoothstep(0.0, end_fade, UV.x);
 	if (fade <= 0.0)
 	{
 		discard;
