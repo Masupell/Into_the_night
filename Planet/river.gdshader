@@ -20,16 +20,30 @@ uniform float bank_slope = 0.5;
 
 uniform float pull_from = 300.0;
 uniform float pull_per_meter = 0.003;
+// Never thinner than this on screen, more transparent instead
+uniform float min_pixels = 2.0;
 
 varying float v_half_width;
 varying float v_above_water;
 varying vec3 v_world_pos;
+varying float v_coverage;
 
 void vertex()
 {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_half_width = UV2.x;
 	v_above_water = UV2.y;
+
+	float depth = -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z;
+	float meters_per_pixel = 2.0 * depth / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float min_half = min_pixels * 0.5 * meters_per_pixel;
+	v_coverage = 1.0;
+	if (UV2.x < min_half)
+	{
+		VERTEX += TANGENT * UV.y * (min_half - UV2.x);
+		v_coverage = UV2.x / min_half;
+		v_half_width = min_half;
+	}
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 
 	vec3 view_pos = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float distance = length(view_pos);
@@ -62,7 +76,7 @@ void fragment()
 	alpha += (1.0 - alpha) * min(glint, 1.0);
 
 	ALBEDO = color;
-	ALPHA = alpha * fade;
+	ALPHA = alpha * fade * v_coverage;
 	ROUGHNESS = 0.1;
 	SPECULAR = 0.9;
 

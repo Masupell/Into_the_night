@@ -675,6 +675,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var sides := PackedFloat32Array() # tangent, across the river, for minimum width on screen
 	var tapers := PackedVector2Array() # UV: taper, -1..1 across
 	var half_widths_out := PackedVector2Array() # UV2: half width, height above the water
 	var water_step := float(TerrainTile.WATER_SIZE - 1)
@@ -764,11 +765,13 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				var fy := wy - floorf(wy)
 				var water := lerpf(lerpf(tile.water[w0], tile.water[w0 + 1], fx), lerpf(tile.water[w0 + TerrainTile.WATER_SIZE], tile.water[w0 + TerrainTile.WATER_SIZE + 1], fx), fy)
 				var above_water := (level - water) * height
-				var side := direction.cross(up).normalized() * half
+				var across := direction.cross(up).normalized()
+				var side := across * half
 				vertices.append(pos - side)
 				vertices.append(pos + side)
 				normals.append(up)
 				normals.append(up)
+				sides.append_array([across.x, across.y, across.z, 1.0, across.x, across.y, across.z, 1.0])
 				tapers.append(Vector2(taper, -1.0))
 				tapers.append(Vector2(taper, 1.0))
 				half_widths_out.append(Vector2(half, above_water))
@@ -789,6 +792,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	mesh_array.resize(Mesh.ARRAY_MAX)
 	mesh_array[Mesh.ARRAY_VERTEX] = vertices
 	mesh_array[Mesh.ARRAY_NORMAL] = normals
+	mesh_array[Mesh.ARRAY_TANGENT] = sides
 	mesh_array[Mesh.ARRAY_TEX_UV] = tapers
 	mesh_array[Mesh.ARRAY_TEX_UV2] = half_widths_out
 	mesh_array[Mesh.ARRAY_INDEX] = indices
