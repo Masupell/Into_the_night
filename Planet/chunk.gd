@@ -675,7 +675,8 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var tapers := PackedVector2Array() # UV
+	var tapers := PackedVector2Array() # UV: taper, -1..1 across
+	var half_widths_out := PackedVector2Array() # UV2
 	var indices := PackedInt32Array()
 	var run_positions := PackedVector3Array()
 	var run_ups := PackedVector3Array()
@@ -723,6 +724,10 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				if k == 0:
 					var t := t_begin[first]
 					direction = run_positions[1] - run_positions[0]
+					if first == tile.river_starts[piece] and t == 0.0:
+						var before := river_neighbor_point(tile, i, true)
+						if before != -1:
+							direction = run_positions[1] - river_point_position(points, before, x_min, y_min, x_max, y_max, corners, terrain_center, radius, height)
 					pos = pos.lerp(run_positions[1], t)
 					up = up.lerp(run_ups[1], t)
 					half = lerpf(half, half_widths[i + 1], t)
@@ -730,6 +735,10 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				elif k == count - 1:
 					var t := t_end[last]
 					direction = run_positions[k] - run_positions[k - 1]
+					if last == last_segment and t == 1.0:
+						var after := river_neighbor_point(tile, i, false)
+						if after != -1:
+							direction = river_point_position(points, after, x_min, y_min, x_max, y_max, corners, terrain_center, radius, height) - run_positions[k - 1]
 					pos = run_positions[k - 1].lerp(pos, t)
 					up = run_ups[k - 1].lerp(up, t)
 					half = lerpf(half_widths[i - 1], half, t)
@@ -742,8 +751,10 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				vertices.append(pos + side)
 				normals.append(up)
 				normals.append(up)
-				tapers.append(Vector2(taper, 0.0))
-				tapers.append(Vector2(taper, 0.0))
+				tapers.append(Vector2(taper, -1.0))
+				tapers.append(Vector2(taper, 1.0))
+				half_widths_out.append(Vector2(half, 0.0))
+				half_widths_out.append(Vector2(half, 0.0))
 			for k in range(count - 1):
 				var a: int = base + k * 2
 				indices.append(a)
@@ -761,8 +772,45 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 	mesh_array[Mesh.ARRAY_VERTEX] = vertices
 	mesh_array[Mesh.ARRAY_NORMAL] = normals
 	mesh_array[Mesh.ARRAY_TEX_UV] = tapers
+	mesh_array[Mesh.ARRAY_TEX_UV2] = half_widths_out
 	mesh_array[Mesh.ARRAY_INDEX] = indices
 	return mesh_array
+
+# A piece cut at the tile border goes on in the neighbour's piece, both ends point through the border the same way.
+# The point before (or after) the border point i in that piece, -1 if none
+static func river_neighbor_point(tile: TerrainTile, i: int, before: bool) -> int:
+	var points := tile.river_points
+	var x := points[i * 5]
+	var y := points[i * 5 + 1]
+	if not (x < 1e-6 or x > 1.0 - 1e-6 or y < 1e-6 or y > 1.0 - 1e-6):
+		return -1
+	var found := -1
+	var widest := -INF
+	for piece in range(tile.river_starts.size() - 1):
+		var start: int = tile.river_starts[piece]
+		var end: int = tile.river_starts[piece + 1] - 1
+		if end - start < 1 or (i >= start and i <= end):
+			continue
+		var j := end if before else start
+		if absf(points[j * 5] - x) < 1e-6 and absf(points[j * 5 + 1] - y) < 1e-6:
+			# side rivers can end there too, the widest is the main one
+			var width := absf(points[j * 5 + 3])
+			if width > widest:
+				widest = width
+				found = j - 1 if before else j + 1
+	return found
+
+static func river_point_position(points: PackedFloat32Array, i: int, x_min: float, y_min: float, x_max: float, y_max: float, corners: Array, terrain_center: PackedFloat64Array, radius: float, height: float) -> Vector3:
+	var u := (points[i * 5] - x_min) / (x_max - x_min)
+	var v := (points[i * 5 + 1] - y_min) / (y_max - y_min)
+	var c0: Vector3 = corners[0]
+	var c1: Vector3 = corners[1]
+	var c2: Vector3 = corners[2]
+	var c3: Vector3 = corners[3]
+	var p := Vector3(lerpf(lerpf(c0.x, c1.x, u), lerpf(c3.x, c2.x, u), v), lerpf(lerpf(c0.y, c1.y, u), lerpf(c3.y, c2.y, u), v), lerpf(lerpf(c0.z, c1.z, u), lerpf(c3.z, c2.z, u), v))
+	var s := CubeSphere.spherify(p)
+	var r := radius + points[i * 5 + 2] * height
+	return Vector3(s.x * r - terrain_center[0], s.y * r - terrain_center[1], s.z * r - terrain_center[2])
 
 # Only cells with water, at the water level. The water gets the depth of the ground under it (UV2.x)
 static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float, height: float, terrain_center: PackedFloat64Array, sphere_points_cache: PackedFloat64Array, terrain_heights: PackedVector2Array, water_levels: PackedFloat32Array) -> Dictionary:

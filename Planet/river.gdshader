@@ -1,15 +1,26 @@
 shader_type spatial;
-render_mode cull_back;
+render_mode blend_mix, depth_draw_always, cull_back;
 
-// Same look as the lakes, those get their color in planet.gdshader
-uniform vec3 water_color : source_color = vec3(0.05, 0.3, 0.75);
+uniform vec3 water_shallow : source_color = vec3(0.1, 0.7, 0.95);
+uniform vec3 water_deep : source_color = vec3(0.04, 0.2, 0.7);
+uniform float water_depth_scale = 8.0;
 uniform vec3 reflection_color : source_color = vec3(0.55, 0.7, 0.9);
 uniform float base_reflectance = 0.02;
 uniform vec3 sky_color : source_color = vec3(0.45, 0.6, 0.85);
 uniform float sky_light = 0.3;
-// River ends dissolve while they get narrower, starts at this much of the width
+
 uniform float end_fade = 0.5;
 uniform vec3 sun_dir = vec3(0.0, 0.0, 1.0);
+
+uniform float bed_depth = 1.5;
+uniform float bank_slope = 0.5;
+
+varying float v_half_width;
+
+void vertex()
+{
+	v_half_width = UV2.x;
+}
 
 void fragment()
 {
@@ -19,13 +30,22 @@ void fragment()
 		discard;
 	}
 
-	float cos_view = clamp(dot(normalize(-VERTEX), NORMAL), 0.0, 1.0);
+	float to_edge = (1.0 - abs(UV.y)) * v_half_width;
+	float depth = max(min(bed_depth * UV.x, to_edge * bank_slope), 0.0);
+
+	float cos_view = clamp(dot(normalize(-VERTEX), NORMAL), 0.01, 1.0);
+	float depth_factor = 1.0 - exp(-depth / cos_view / water_depth_scale);
+	float cover = mix(0.45, 1.0, depth_factor) * smoothstep(0.0, 0.05, depth);
+	vec3 water = mix(water_shallow, water_deep, depth_factor);
+
 	float fresnel = base_reflectance + (1.0 - base_reflectance) * pow(1.0 - cos_view, 5.0); // Schlick
-	vec3 color = mix(water_color, reflection_color, fresnel);
+	float alpha = fresnel + (1.0 - fresnel) * cover;
+	vec3 color = (reflection_color * fresnel + water * cover * (1.0 - fresnel)) / max(alpha, 0.001);
 
 	ALBEDO = color;
+	ALPHA = alpha;
 	ROUGHNESS = 0.1;
-	SPECULAR = 0.9; // sun glints
+	SPECULAR = 0.9;
 
 	vec3 up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	float daylight = smoothstep(-0.1, 0.15, dot(up, sun_dir));

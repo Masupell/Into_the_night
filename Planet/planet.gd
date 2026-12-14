@@ -60,10 +60,12 @@ var detail_noise := FastNoiseLite.new()
 @export var river_bed_depth: float = 1.5:
 	set(value):
 		river_bed_depth = value
+		_update_river_bed()
 		_rebuild_chunks()
 @export var river_bank_slope: float = 0.5:
 	set(value):
 		river_bank_slope = value
+		_update_river_bed()
 		_rebuild_chunks()
 @export var river_bank_reach: float = 30.0:
 	set(value):
@@ -178,6 +180,7 @@ func _ready() -> void:
 
 	river_material = ShaderMaterial.new()
 	river_material.shader = preload("res://Planet/river.gdshader")
+	_update_river_bed()
 
 	atmosphere = MeshInstance3D.new()
 
@@ -350,6 +353,11 @@ func _rebuild_chunks():
 		return
 	for q in root_quads:
 		q.force_rebuild_leaves()
+
+func _update_river_bed():
+	if river_material:
+		river_material.set_shader_parameter("bed_depth", river_bed_depth)
+		river_material.set_shader_parameter("bank_slope", river_bank_slope)
 
 # 1 normal, 2 through the ground, 3 hidden
 func set_river_view(view: int):
