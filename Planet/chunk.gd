@@ -812,10 +812,10 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					normals.append(up)
 					sides.append_array([across.x, across.y, across.z, 1.0])
 					half_widths_out.append(Vector2(half, lake_depth))
-				tapers.append(Vector2(taper, -1.0))
+				tapers.append(Vector2(taper, -2.0)) # past 1 is the side
 				tapers.append(Vector2(taper, -1.0))
 				tapers.append(Vector2(taper, 1.0))
-				tapers.append(Vector2(taper, 1.0))
+				tapers.append(Vector2(taper, 2.0))
 			for k in range(count - 1):
 				var a: int = base + k * 4
 				for j in range(3):

@@ -38,8 +38,8 @@ DRY_RADIUS = 3  # pixels, a bit more than one water pixel at the finest tile lev
 DRY_MARGIN = 10  # meters under the lowest ground around
 MIN_LAKE_AREA = 1.0  # km2, smaller ones don't hit a pixel anyway
 LAKE_RING = 3  # pixels around a lake that get its level
-SHORE_DEPTH = 2  # meters at the shore
-DEPTH_PER_PIXEL = 5  # meters deeper per pixel away from the shore
+SHORE_DEPTH = 12  # meters at the shore, 1.5 game m like the river bed (planet.gd river_bed_depth), so rivers meet lakes at the same depth
+DEPTH_PER_PIXEL = 15  # meters deeper per pixel away from the shore
 HAS_BED = 10  # lakes with ground this far under their surface already have their real bed in ETOPO
 # Some HydroLAKES levels are far over the land around (Greenland, Arctic), those use the ETOPO level like lakes without a bed
 FLOATING_UNDER = 10  # meters, shore this far under the level counts as lower

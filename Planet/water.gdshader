@@ -29,6 +29,12 @@ uniform float min_pixels = 2.0;
 varying float v_depth; // depth of a lake under it, under 0 on land
 varying vec3 v_world_pos;
 varying float v_coverage;
+varying float v_pulled; // meters the river moved toward the camera, not water
+
+// Close up the depth is measured to the ground drawn behind, per pixel, so a river over a lake looks exactly like the lake.
+// Far away the coarse ground can be over the water, there the depth from the meshes
+uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
+uniform float measure_until = 1000.0; // meters, fades out from half of it
 
 uniform vec3 planet_center;
 uniform vec3 sun_dir = vec3(0.0, 0.0, 1.0);
@@ -48,6 +54,7 @@ float sun_glint(vec3 world_pos, vec3 up, vec3 camera_pos)
 void vertex()
 {
 	v_coverage = 1.0;
+	v_pulled = 0.0;
 	if (!is_river)
 	{
 		v_depth = UV2.x;
@@ -62,36 +69,47 @@ void vertex()
 		float min_half = min_pixels * 0.5 * meters_per_pixel;
 		if (UV2.x < min_half)
 		{
-			VERTEX += TANGENT * UV.y * (min_half - UV2.x);
+			VERTEX += TANGENT * clamp(UV.y, -1.0, 1.0) * (min_half - UV2.x);
 			v_coverage = UV2.x / min_half;
 		}
 		v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 
 		vec3 view_pos = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float distance = length(view_pos);
-		view_pos -= view_pos / distance * max(distance - pull_from, 0.0) * pull_per_meter;
+		v_pulled = max(distance - pull_from, 0.0) * pull_per_meter;
+		view_pos -= view_pos / distance * v_pulled;
 		POSITION = PROJECTION_MATRIX * vec4(view_pos, 1.0);
 	}
 }
 
 void fragment()
 {
+	// the sides (UV.y past 1) don't go under a lake, the lake is there
+	if (is_river && (UV.x <= 0.0 || (abs(UV.y) > 1.0 && v_depth > 0.0)))
+	{
+		discard;
+	}
+	float cos_view = clamp(dot(normalize(-VERTEX), NORMAL), 0.01, 1.0);
+
 	float depth = v_depth;
 	if (is_river)
 	{
-		if (UV.x <= 0.0)
-		{
-			discard;
-		}
 		depth = max(bed_depth * min(UV.x, 1.0), v_depth); // the carved bed, in a lake the lake
 	}
-	else if (depth <= water_from)
+	float distance = length(VERTEX) + v_pulled;
+	float close = 1.0 - smoothstep(0.5 * measure_until, measure_until, distance);
+	if (close > 0.0)
+	{
+		vec4 behind = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, texture(depth_texture, SCREEN_UV).r, 1.0);
+		float measured = (length(behind.xyz / behind.w) - distance) * cos_view; // straight down
+		depth = mix(depth, measured, close);
+	}
+	if (!is_river && depth <= water_from)
 	{
 		discard;
 	}
 
 	vec3 up = normalize(v_world_pos - planet_center);
-	float cos_view = clamp(dot(normalize(-VERTEX), NORMAL), 0.01, 1.0);
 
 	// Water color, Beer-Lambert approximation
 	float depth_factor = 1.0 - exp(-depth / cos_view / water_depth_scale);
