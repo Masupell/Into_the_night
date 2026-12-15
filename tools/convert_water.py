@@ -41,7 +41,14 @@ LAKE_RING = 3  # pixels around a lake that get its level
 SHORE_DEPTH = 2  # meters at the shore
 DEPTH_PER_PIXEL = 5  # meters deeper per pixel away from the shore
 HAS_BED = 10  # lakes with ground this far under their surface already have their real bed in ETOPO
+# Some HydroLAKES levels are far over the land around (Greenland, Arctic), those use the ETOPO level like lakes without a bed
+FLOATING_UNDER = 10  # meters, shore this far under the level counts as lower
+FLOATING_SHARE = 0.5  # of the shore lower
+FLOATING_MEDIAN = 20  # meters, and the shore in the middle this far under the level
+# If the ETOPO level floats too (outline on a ridge or ice edge), no higher than the low end of the shore, the rest is land
+FLOATING_RIM = 10  # percentile of the shore heights
 ABOVE_LAKE = 20  # meters, higher pixels in a lake outline stay land (islands, outline not matching ETOPO)
+# and without a bed much lower ones too, ETOPO has the lake flat, so those are a valley next to it
 FADE_PIXELS = 12  # around a lake the level sinks slowly instead of jumping, the game fades the detail with it
 FADE_SLOPE = 40  # meters per pixel, FADE_PIXELS * FADE_SLOPE has to cover the game's detail fade (442 m)
 # Narrow fjords blur with their walls at 30s and lose the ocean. Deep dry areas near it whose way out isn't high are sea,
@@ -73,6 +80,12 @@ def cut_off_sea(heights, dry, ocean, moisture, low_lake):
         if (way[near_ocean] == way[mask][0]).any():
             sea[ys, xs] |= mask
     return sea
+
+
+def floats(shore_ground, level):
+    if len(shore_ground) == 0:
+        return False
+    return (shore_ground < level - FLOATING_UNDER).mean() > FLOATING_SHARE and level - np.median(shore_ground) > FLOATING_MEDIAN
 
 
 def read_lakes(path):
@@ -146,6 +159,8 @@ def main():
     lowest_land = nd.minimum_filter(np.where(ocean | lake, np.int16(32767), heights), size=size, mode=("nearest", "wrap"))
     carved = heights.copy()
     ring_structure = np.ones((2 * LAKE_RING + 1, 2 * LAKE_RING + 1), dtype=bool)
+    floating_count = 0
+    rim_count = 0
     for i, box in enumerate(nd.find_objects(lake_ids)):
         if box is None:
             continue
@@ -156,10 +171,17 @@ def main():
         mask = lake_ids[ys, xs] == i + 1
         ground = heights[ys, xs]
 
+        shore_ground = ground[nd.binary_dilation(mask, iterations=2) & ~mask & ~lake[ys, xs] & ~ocean[ys, xs]]
         has_bed = ground[mask].min() <= level - HAS_BED
+        if has_bed and floats(shore_ground, level):
+            has_bed = False
+            floating_count += 1
         if not has_bed:
             level = int(np.median(ground[mask]))
-        land = mask & (ground > level + ABOVE_LAKE)
+            if floats(shore_ground, level):
+                level = int(np.percentile(shore_ground, FLOATING_RIM))
+                rim_count += 1
+        land = mask & ((ground > level + ABOVE_LAKE) | (not has_bed and ground < level - ABOVE_LAKE))
         if land.any():
             mask &= ~land
             lake_ids[ys, xs][land] = 0
@@ -184,7 +206,7 @@ def main():
         sinking = np.minimum(level, lowest_land[ys, xs][fade].astype(np.int32) - DRY_MARGIN) - FADE_SLOPE * np.maximum(distance[fade] - LAKE_RING, 0.0)
         water[ys, xs][fade] = np.maximum(water[ys, xs][fade], np.clip(sinking, -32768, 32767).astype(np.int16))
     del lowest_land
-    print(f"lakes done ({time.time() - start:.0f} s)")
+    print(f"lakes done, {floating_count} were over their shore, {rim_count} of all at their rim ({time.time() - start:.0f} s)")
 
     water.tofile(args.output.with_suffix(".bin"))
     out_info = {
