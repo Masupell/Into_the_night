@@ -99,6 +99,12 @@ CHANNEL_WIDTH_MEDIAN = 31  # GRWL points, 30 m apart
 CHANNEL_MAX_FLOW = 1500.0  # m3/s for the coarser levels, so a delta doesn't show up from space
 DEAD_END_POINTS = 60  # shorter channels with a loose end are dropped
 NO_LAND = 32767
+# --water-out: a water level just under every river, so the game fades its detail noise there like around lakes
+SINK = 24.0  # meters under the river, the game's bed is 1.5 game m (12 m) deep
+SINK_CORE = 1.0  # pixels past the river's edge at the full sink
+SINK_SLOPE = 150.0  # meters per pixel further out, the game's detail fades over 442 m
+SINK_PIXELS = 3  # that far past the core
+SINK_DRY = 10  # meters under the lowest ground around, so it never counts as water
 
 # CubeSphere.FACES: [top_left, top_right, bottom_right, bottom_left]
 FACES = np.array([
@@ -599,6 +605,35 @@ def build_pieces(points, level, width, flow, in_water, loose_start, loose_end, c
     return pieces
 
 
+def sink_rivers(pieces, water, lowest):
+    # Under each river the level goes SINK under it, past its edge it drops SINK_SLOPE per pixel. Always under the
+    # lowest ground around, the game only fades the detail noise there and keeps the ground above it
+    points = np.concatenate([piece[0] for piece in pieces])
+    level = np.concatenate([piece[1][:, 0] for piece in pieces])
+    half = np.concatenate([0.5 * np.abs(piece[1][:, 1]) * np.minimum(piece[1][:, 2], 1.0) for piece in pieces]) / 926.6
+    y = (90.0 - points[:, 1]) * 120.0
+    x = (points[:, 0] + 180.0) * 120.0
+    cos_lat = np.cos(np.radians(points[:, 1]))
+    result = water.copy()
+    flat = result.reshape(-1)
+    reach = np.ceil(half + SINK_CORE + SINK_PIXELS).astype(np.int64)
+    for r in np.unique(reach):
+        pick = np.flatnonzero(reach == r)
+        for dy in range(-r, r + 1):
+            row = y[pick].astype(np.int64) + dy
+            inside = (row >= 0) & (row < water.shape[0])
+            for dx in range(-r, r + 1):
+                col = x[pick].astype(np.int64) + dx
+                distance = np.hypot((row + 0.5 - y[pick]), (col + 0.5 - x[pick]) * cos_lat[pick])
+                value = level[pick] - SINK - SINK_SLOPE * np.maximum(distance - half[pick] - SINK_CORE, 0.0)
+                index = np.clip(row, 0, water.shape[0] - 1) * water.shape[1] + col % water.shape[1]
+                ground = lowest.reshape(-1)[index]
+                value = np.minimum(value, ground.astype(np.float64) - SINK_DRY)
+                use = inside & (ground != NO_LAND) & (distance <= r)
+                np.maximum.at(flat, index[use], np.clip(np.floor(value[use]), -32768, 32767).astype(np.int16))
+    return result
+
+
 def pixel_of(points, shape):
     return (np.clip(((90.0 - points[:, 1]) * 120.0).astype(np.int64), 0, shape[0] - 1),
             ((points[:, 0] + 180.0) * 120.0).astype(np.int64) % shape[1])
@@ -707,6 +742,7 @@ def main():
     parser.add_argument("grwl", type=Path, help="GRWL_vector_V01.01.zip")
     parser.add_argument("output", type=Path, help="output path without extension")
     parser.add_argument("--max-level", type=int, default=7)
+    parser.add_argument("--water-out", type=Path, help="also write the water levels with the rivers sinking, without extension")
     args = parser.parse_args()
     start = time.time()
 
@@ -1099,6 +1135,15 @@ def main():
           f"over 100 m {(cuts > 100).mean() * 100:.2f} %")
     print(f"{above_ground} of {total_points} points have the river above the ground, "
           f"{rising} river stretches between lakes have to rise ({time.time() - start:.0f} s)")
+    if args.water_out:
+        sunk = sink_rivers(pieces_of, water, lowest)
+        print(f"water with the rivers: {(sunk != water).sum()} pixels lower than the ground get a level, "
+              f"{((sunk > heights) & ~wet).sum()} of them wet ({time.time() - start:.0f} s)")
+        sunk.astype("<i2").tofile(args.water_out.with_suffix(".bin"))
+        meta = json.loads(args.water.with_suffix(".json").read_text())
+        meta["source"] += ", rivers sinking: HydroRIVERS v1.0, GRWL"
+        args.water_out.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n")
+        del sunk
     del heights, water, wet, land, lowest
 
     # Tiles, coarser levels only have the bigger rivers and fewer points
