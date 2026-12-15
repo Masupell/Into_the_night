@@ -9,6 +9,9 @@ const WATER_FORMAT := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_S
 const NO_MORPH := -1000.0
 const RIVER_ABOVE_WATER := 0.05
 
+const RIVER_SIDE_DROP := 3.0
+const RIVER_SIDE_WIDTH := 3.0
+
 var water_mesh_instance: MeshInstance3D
 var river_mesh_instance: MeshInstance3D
 
@@ -798,23 +801,30 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				var across := direction.cross(up).normalized()
 				var side := across * half
 				pos += across * offset
+				# no sides in a lake, the lake is there
+				var out := across * RIVER_SIDE_WIDTH if lake_depth <= 0.0 else Vector3.ZERO
+				var down := up * RIVER_SIDE_DROP if lake_depth <= 0.0 else Vector3.ZERO
+				vertices.append(pos - side - out - down)
 				vertices.append(pos - side)
 				vertices.append(pos + side)
-				normals.append(up)
-				normals.append(up)
-				sides.append_array([across.x, across.y, across.z, 1.0, across.x, across.y, across.z, 1.0])
+				vertices.append(pos + side + out - down)
+				for j in range(4):
+					normals.append(up)
+					sides.append_array([across.x, across.y, across.z, 1.0])
+					half_widths_out.append(Vector2(half, lake_depth))
+				tapers.append(Vector2(taper, -1.0))
 				tapers.append(Vector2(taper, -1.0))
 				tapers.append(Vector2(taper, 1.0))
-				half_widths_out.append(Vector2(half, lake_depth))
-				half_widths_out.append(Vector2(half, lake_depth))
+				tapers.append(Vector2(taper, 1.0))
 			for k in range(count - 1):
-				var a: int = base + k * 2
-				indices.append(a)
-				indices.append(a + 2)
-				indices.append(a + 1)
-				indices.append(a + 1)
-				indices.append(a + 2)
-				indices.append(a + 3)
+				var a: int = base + k * 4
+				for j in range(3):
+					indices.append(a + j)
+					indices.append(a + j + 4)
+					indices.append(a + j + 1)
+					indices.append(a + j + 1)
+					indices.append(a + j + 4)
+					indices.append(a + j + 5)
 			first = last + 1
 
 	if indices.is_empty():
