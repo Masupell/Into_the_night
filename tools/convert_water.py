@@ -1,6 +1,7 @@
 """Water surface level from the converted ETOPO heights: the ocean and the lakes from HydroLAKES.
 
-The ocean is the biggest connected area below sea level, everything else below 0 without a lake is dry.
+The ocean is the biggest connected area below sea level, everything else below 0 without a lake is dry,
+except fjords that lost the ocean (see SEA_DEPTH, needs --moisture).
 Dry pixels get a level below the lowest ground around them instead of a no-water value, the game interpolates
 the coarse water grid and that would give wrong levels near the edges. For the same reason the land around a lake
 gets the lake level too, as long as it is higher than the lake.
@@ -18,7 +19,7 @@ Output:
 
 Usage (from the project root):
   tools/.venv/bin/python tools/convert_water.py data/etopo_30s data/water_30s \\
-      --lakes data/source/HydroLAKES_polys_v10_shp.zip --heights-out data/etopo_lakes_30s
+      --lakes data/source/HydroLAKES_polys_v10_shp.zip --moisture data/moisture_60s --heights-out data/etopo_lakes_30s
 """
 
 import argparse
@@ -43,6 +44,35 @@ HAS_BED = 10  # lakes with ground this far under their surface already have thei
 ABOVE_LAKE = 20  # meters, higher pixels in a lake outline stay land (islands, outline not matching ETOPO)
 FADE_PIXELS = 12  # around a lake the level sinks slowly instead of jumping, the game fades the detail with it
 FADE_SLOPE = 40  # meters per pixel, FADE_PIXELS * FADE_SLOPE has to cover the game's detail fade (442 m)
+# Narrow fjords blur with their walls at 30s and lose the ocean. Deep dry areas near it whose way out isn't high are sea,
+# unless it's a desert (Danakil, Dead Sea) or next to a lake under sea level (Enriquillo, Assal), those are really dry
+SEA_DEPTH = 20  # meters under sea level, shallower ones are polders and coastal lowlands
+SEA_PASS = 200  # meters, the lowest way out to the ocean
+SEA_REACH = 40  # pixels from the ocean
+SEA_MOISTURE = 0.2  # desert basins are 0.18 at most, dry coasts like the Red Sea or north Greenland 0.22 and more
+
+
+def cut_off_sea(heights, dry, ocean, moisture, low_lake):
+    labels, _ = nd.label(dry, structure=np.ones((3, 3), dtype=bool))
+    scale = moisture.shape[0] / heights.shape[0]
+    sea = np.zeros(heights.shape, dtype=bool)
+    for k, box in enumerate(nd.find_objects(labels)):
+        if box is None or heights[box][labels[box] == k + 1].min() > -SEA_DEPTH:
+            continue
+        ys = slice(max(box[0].start - SEA_REACH, 0), min(box[0].stop + SEA_REACH, heights.shape[0]))
+        xs = slice(max(box[1].start - SEA_REACH, 0), min(box[1].stop + SEA_REACH, heights.shape[1]))
+        near_ocean = ocean[ys, xs]
+        if not near_ocean.any():
+            continue
+        mask = labels[ys, xs] == k + 1
+        rows, columns = np.nonzero(mask)
+        wetness = moisture[((rows + ys.start) * scale).astype(int), ((columns + xs.start) * scale).astype(int)]
+        if np.median(wetness) / 255.0 < SEA_MOISTURE or (nd.binary_dilation(mask) & low_lake[ys, xs]).any():
+            continue
+        way, _ = nd.label((heights[ys, xs] <= SEA_PASS) | near_ocean | mask, structure=np.ones((3, 3), dtype=bool))
+        if (way[near_ocean] == way[mask][0]).any():
+            sea[ys, xs] |= mask
+    return sea
 
 
 def read_lakes(path):
@@ -57,6 +87,7 @@ def main():
     parser.add_argument("input", type=Path, help="converted elevation file without extension")
     parser.add_argument("output", type=Path, help="output path without extension")
     parser.add_argument("--lakes", type=Path, help="HydroLAKES_polys_v10_shp.zip")
+    parser.add_argument("--moisture", type=Path, help="converted moisture file without extension, for the fjords")
     parser.add_argument("--heights-out", type=Path, help="output for the heights with carved lake beds")
     args = parser.parse_args()
     start = time.time()
@@ -89,6 +120,16 @@ def main():
         del geometries
         lake_ids[ocean] = 0
     lake = lake_ids > 0
+
+    if args.moisture:
+        moisture_info = json.loads(args.moisture.with_suffix(".json").read_text())
+        assert moisture_info["format"] == "uint8_moisture"
+        moisture = np.fromfile(args.moisture.with_suffix(".bin"), dtype=np.uint8).reshape(moisture_info["height"], moisture_info["width"])
+        low_lake = lake & (np.concatenate([[0], lake_levels]) < 0)[lake_ids] if args.lakes else lake
+        sea = cut_off_sea(heights, below & ~ocean & ~lake, ocean, moisture, low_lake)
+        ocean |= sea
+        print(f"{sea.sum()} pixels of fjords and other cut off sea ({time.time() - start:.0f} s)")
+        del sea, moisture, low_lake
 
     dry = below & ~ocean & ~lake
     print(f"dry {dry.sum()} pixels, lakes {lake.sum()} pixels ({time.time() - start:.0f} s)")

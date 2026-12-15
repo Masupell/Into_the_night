@@ -26,22 +26,22 @@
     {
       "level": 4,
       "first_entry": 510,
-      "tiles_with_rivers": 350
+      "tiles_with_rivers": 354
     },
     {
       "level": 5,
       "first_entry": 2046,
-      "tiles_with_rivers": 1046
+      "tiles_with_rivers": 1047
     },
     {
       "level": 6,
       "first_entry": 8190,
-      "tiles_with_rivers": 3270
+      "tiles_with_rivers": 3275
     },
     {
       "level": 7,
       "first_entry": 32766,
-      "tiles_with_rivers": 10317
+      "tiles_with_rivers": 10322
     }
   ],
   "min_discharge": 100.0,

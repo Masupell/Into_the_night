@@ -17,47 +17,47 @@ in global lakes using a geo-statistical approach. Nature Communications 7: 13603
 https://www.hydrosheds.org/products/hydrolakes, license CC BY 4.0 (the game has to credit it)
 curl -L -o data/source/HydroLAKES_polys_v10_shp.zip https://data.hydrosheds.org/file/hydrolakes/HydroLAKES_polys_v10_shp.zip
 
-5. Water level (ocean and lakes) and the heights with carved lake beds
-(data/water_30s.bin and data/etopo_lakes_30s.bin, 1.9 GB each, needs ~18 GB RAM, ~2 min)
-tools/.venv/bin/python tools/convert_water.py data/etopo_30s data/water_30s --lakes data/source/HydroLAKES_polys_v10_shp.zip --heights-out data/etopo_lakes_30s
-
-6. Bake the tile pyramid the game streams from (data/earth_tiles.bin, 4.4 GB)
-tools/.venv/bin/python tools/bake_tiles.py data/etopo_lakes_30s data/earth_tiles --max-level 7
-
-7. Download HydroRIVERS v1.0 (544 MB zip) into data/source/hydrorivers/, no need to unpack
-Lehner, B., Grill, G. (2013): Global river hydrography and network routing: baseline data and new approaches to study
-the world's large river systems. Hydrological Processes 27(15): 2171-2186, https://www.hydrosheds.org/products/hydrorivers,
-HydroSHEDS license (the game has to credit it)
-mkdir -p data/source/hydrorivers && curl -L -o data/source/hydrorivers/HydroRIVERS_v10_shp.zip https://data.hydrosheds.org/file/hydrorivers/HydroRIVERS_v10_shp.zip
-
-8. Download GRWL (3.1 GB zip) into data/source/grwl/, no need to unpack. Delta channels and measured river widths
-Allen, G.H., Pavelsky, T.M. (2018): Global extent of rivers and streams. Science 361: 585-588,
-https://doi.org/10.5281/zenodo.1297434, license CC BY 4.0 (the game has to credit it)
-mkdir -p data/source/grwl && curl -L -o data/source/grwl/GRWL_vector_V01.01.zip "https://zenodo.org/records/18624542/files/GRWL_vector_V01.01.zip?download=1"
-
-9. Bake the rivers (data/earth_rivers.bin, ~3 min). Needs the files from step 5, run it again after changing them.
-Also writes the water levels with a level just under every river (data/water_rivers_30s.bin, 1.9 GB), the game fades
-the detail noise there. The first run also writes data/source/grwl/grwl_points.npz, later runs are faster
-tools/.venv/bin/python tools/convert_rivers.py data/etopo_lakes_30s data/water_30s data/source/hydrorivers/HydroRIVERS_v10_shp.zip data/source/grwl/GRWL_vector_V01.01.zip data/earth_rivers --max-level 7 --water-out data/water_rivers_30s
-
-10. Bake the water tiles (data/earth_water.bin, 0.29 GB, ~17 s) from step 9. --max-level must be the same as in step 6,
---tile-size must be TerrainTile.WATER_SIZE. Without this file everything below sea level is water
-tools/.venv/bin/python tools/bake_tiles.py data/water_rivers_30s data/earth_water --max-level 7 --tile-size 33
-
-11. Rebuild the coarse levels of both, so lakes and coasts keep their size from far away (~1.5 min, ~12 GB RAM).
-Changes the files from step 6 and 10, so run it again after baking either of them
-tools/.venv/bin/python tools/bake_coarse_water.py data/earth_tiles data/earth_water
-
-12. Download the Global Aridity Index v3.1 (annual, 646 MB zip) into data/source/ and unpack the aridity map
+5. Download the Global Aridity Index v3.1 (annual, 646 MB zip) into data/source/ and unpack the aridity map
 Zomer, R. J.; Trabucco, A. (2022/2025): Global Aridity Index and Potential Evapotranspiration (ET0) Database v3.1,
 https://doi.org/10.6084/m9.figshare.7504448, license CC BY 4.0 (the game has to credit it)
 curl -L -o data/source/Global-AI_ET0__annual_v3_1.zip https://ndownloader.figshare.com/files/56300327
 unzip -j data/source/Global-AI_ET0__annual_v3_1.zip 'Global-AI_ET0__annual_v3_1/ai_v31_yr.tif' -d data/source
 
-13. Convert to moisture (data/moisture_60s.bin, 233 MB, needs ~12 GB RAM, ~30 s)
+6. Convert to moisture (data/moisture_60s.bin, 233 MB, needs ~12 GB RAM, ~30 s)
 tools/.venv/bin/python tools/convert_aridity.py data/source/ai_v31_yr.tif data/moisture_60s --downsample 2
 
-14. Bake the moisture tiles (data/earth_moisture.bin, 0.14 GB, ~15 s). --max-level must be the same as in step 6,
+7. Water level (ocean, lakes and fjords, those need step 6) and the heights with carved lake beds
+(data/water_30s.bin and data/etopo_lakes_30s.bin, 1.9 GB each, needs ~18 GB RAM, ~2 min)
+tools/.venv/bin/python tools/convert_water.py data/etopo_30s data/water_30s --lakes data/source/HydroLAKES_polys_v10_shp.zip --moisture data/moisture_60s --heights-out data/etopo_lakes_30s
+
+8. Bake the tile pyramid the game streams from (data/earth_tiles.bin, 4.4 GB)
+tools/.venv/bin/python tools/bake_tiles.py data/etopo_lakes_30s data/earth_tiles --max-level 7
+
+9. Download HydroRIVERS v1.0 (544 MB zip) into data/source/hydrorivers/, no need to unpack
+Lehner, B., Grill, G. (2013): Global river hydrography and network routing: baseline data and new approaches to study
+the world's large river systems. Hydrological Processes 27(15): 2171-2186, https://www.hydrosheds.org/products/hydrorivers,
+HydroSHEDS license (the game has to credit it)
+mkdir -p data/source/hydrorivers && curl -L -o data/source/hydrorivers/HydroRIVERS_v10_shp.zip https://data.hydrosheds.org/file/hydrorivers/HydroRIVERS_v10_shp.zip
+
+10. Download GRWL (3.1 GB zip) into data/source/grwl/, no need to unpack. Delta channels and measured river widths
+Allen, G.H., Pavelsky, T.M. (2018): Global extent of rivers and streams. Science 361: 585-588,
+https://doi.org/10.5281/zenodo.1297434, license CC BY 4.0 (the game has to credit it)
+mkdir -p data/source/grwl && curl -L -o data/source/grwl/GRWL_vector_V01.01.zip "https://zenodo.org/records/18624542/files/GRWL_vector_V01.01.zip?download=1"
+
+11. Bake the rivers (data/earth_rivers.bin, ~3 min). Needs the files from step 7, run it again after changing them.
+Also writes the water levels with a level just under every river (data/water_rivers_30s.bin, 1.9 GB), the game fades
+the detail noise there. The first run also writes data/source/grwl/grwl_points.npz, later runs are faster
+tools/.venv/bin/python tools/convert_rivers.py data/etopo_lakes_30s data/water_30s data/source/hydrorivers/HydroRIVERS_v10_shp.zip data/source/grwl/GRWL_vector_V01.01.zip data/earth_rivers --max-level 7 --water-out data/water_rivers_30s
+
+12. Bake the water tiles (data/earth_water.bin, 0.29 GB, ~17 s) from step 11. --max-level must be the same as in step 8,
+--tile-size must be TerrainTile.WATER_SIZE. Without this file everything below sea level is water
+tools/.venv/bin/python tools/bake_tiles.py data/water_rivers_30s data/earth_water --max-level 7 --tile-size 33
+
+13. Rebuild the coarse levels of both, so lakes and coasts keep their size from far away (~1.5 min, ~12 GB RAM).
+Changes the files from step 8 and 12, so run it again after baking either of them
+tools/.venv/bin/python tools/bake_coarse_water.py data/earth_tiles data/earth_water
+
+14. Bake the moisture tiles (data/earth_moisture.bin, 0.14 GB, ~15 s). --max-level must be the same as in step 8,
 --tile-size must be TerrainTile.MOISTURE_SIZE. Without this file the game runs, but everything has plain grass
 tools/.venv/bin/python tools/bake_tiles.py data/moisture_60s data/earth_moisture --max-level 7 --tile-size 33
 
