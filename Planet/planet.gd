@@ -430,6 +430,8 @@ func ground_height_at(dir: Vector3) -> float:
 		return min_terrain_radius - radius
 	return Chunk.surface_heights(detail_noise, PackedVector3Array([dir.normalized()]), PackedFloat32Array([h.x]), PackedFloat32Array([h.y]), max_height, radius / Chunk.DETAIL_TUNED_FOR_RADIUS)[0]
 
+const FELL_THROUGH_RAY := 1000.0
+
 # Pushes the controller back up if it fell through the ground
 func keep_above_ground(clearance: float) -> bool:
 	var pos := get_true_position()
@@ -437,6 +439,10 @@ func keep_above_ground(clearance: float) -> bool:
 	var dir := pos / dist if dist > 1.0 else Vector3.UP
 	var ground := radius + ground_height_at(dir)
 	if dist >= ground:
+		return false
+	var from := global_position + pos
+	var query := PhysicsRayQueryParameters3D.create(from, from - dir * FELL_THROUGH_RAY, 1)
+	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
 		return false
 	shift_origin(dir * (ground + clearance) - pos)
 	return true
