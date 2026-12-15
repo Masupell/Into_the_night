@@ -2,6 +2,8 @@ class_name DiskSource
 extends TerrainSource
 
 # Tiles baked by tools/bake_tiles.py, own FileAccess per tile so they load on several threads
+var river_taper_max := 1.0 # from the river json, over 1 is wider (joins)
+var river_shift_max := 1.0
 var path: String
 var meters_per_unit: float # meters that become planet.max_height
 var tile_size: int
@@ -51,9 +53,11 @@ func _init(_path: String, _meters_per_unit: float, _moisture_path := "", _water_
 			push_warning("DiskSource: no river tiles at %s, see tools/install.txt" % _rivers_path)
 		else:
 			var rivers_info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_rivers_path + ".json"))
-			assert(rivers_info["format"] == "rivers_level_width_taper", "DiskSource: unknown river format %s" % rivers_info["format"])
+			assert(rivers_info["format"] == "rivers_level_width_taper_shift", "DiskSource: unknown river format %s" % rivers_info["format"])
 			assert(int(rivers_info["max_level"]) >= max_level, "DiskSource: river tiles have fewer levels than the heights")
 			rivers_path = _rivers_path + ".bin"
+			river_taper_max = float(rivers_info["taper_max"])
+			river_shift_max = float(rivers_info["shift_max"])
 			for entry in rivers_info["levels"]:
 				river_first_entries.append(int(entry["first_entry"]))
 
@@ -115,8 +119,9 @@ func fill_rivers(tile: TerrainTile) -> void:
 		return
 	var file := FileAccess.open(rivers_path, FileAccess.READ)
 	var points := PackedFloat32Array()
+	var shifts := PackedFloat32Array()
 	var starts := PackedInt32Array()
-	read_river_tile(file, tile, 0, 0, points, starts)
+	read_river_tile(file, tile, 0, 0, points, shifts, starts)
 	var own_pieces := starts.size()
 	var n := tile.tiles_per_face
 	for dy in range(-1, 2):
@@ -124,16 +129,17 @@ func fill_rivers(tile: TerrainTile) -> void:
 			var x := tile.tile_x + dx
 			var y := tile.tile_y + dy
 			if (dx != 0 or dy != 0) and x >= 0 and y >= 0 and x < n and y < n:
-				read_river_tile(file, tile, dx, dy, points, starts)
+				read_river_tile(file, tile, dx, dy, points, shifts, starts)
 	if starts.is_empty():
 		return
 	@warning_ignore("integer_division")
 	starts.append(points.size() / 5)
 	tile.river_points = points
+	tile.river_shifts = shifts
 	tile.river_starts = starts
 	tile.river_pieces = own_pieces
 
-func read_river_tile(file: FileAccess, tile: TerrainTile, dx: int, dy: int, points: PackedFloat32Array, starts: PackedInt32Array) -> void:
+func read_river_tile(file: FileAccess, tile: TerrainTile, dx: int, dy: int, points: PackedFloat32Array, shifts: PackedFloat32Array, starts: PackedInt32Array) -> void:
 	var n := tile.tiles_per_face
 	var index := (tile.face * n + tile.tile_y + dy) * n + tile.tile_x + dx
 	file.seek((river_first_entries[tile.level] + index) * 8)
@@ -145,23 +151,28 @@ func read_river_tile(file: FileAccess, tile: TerrainTile, dx: int, dy: int, poin
 	var bytes := file.get_buffer(size)
 
 	var piece := PackedFloat32Array()
+	var piece_shifts := PackedFloat32Array()
 	var p := 0
 	while p < size:
 		var vertices := bytes.decode_u16(p)
 		p += 2
 		piece.resize(vertices * 5)
+		piece_shifts.resize(vertices)
 		for i in range(vertices):
 			var taper := bytes[p + 8]
 			piece[i * 5] = bytes.decode_u16(p) / 65535.0 + dx
 			piece[i * 5 + 1] = bytes.decode_u16(p + 2) / 65535.0 + dy
 			piece[i * 5 + 2] = bytes.decode_s16(p + 4) / meters_per_unit
 			piece[i * 5 + 3] = bytes.decode_u16(p + 6) * (-1.0 if taper >= 128 else 1.0)
-			piece[i * 5 + 4] = (taper & 127) / 127.0
-			p += 9
+			piece[i * 5 + 4] = (taper & 127) / 127.0 * river_taper_max
+			var shift := bytes[p + 9]
+			piece_shifts[i] = (shift - 256 if shift >= 128 else shift) / 127.0 * river_shift_max
+			p += 10
 		if dx == 0 and dy == 0:
 			@warning_ignore("integer_division")
 			starts.append(points.size() / 5)
 			points.append_array(piece)
+			shifts.append_array(piece_shifts)
 			continue
 		# runs of segments near the tile
 		var run_start := -1
@@ -179,4 +190,5 @@ func read_river_tile(file: FileAccess, tile: TerrainTile, dx: int, dy: int, poin
 				@warning_ignore("integer_division")
 				starts.append(points.size() / 5)
 				points.append_array(piece.slice(run_start * 5, (i + 1) * 5))
+				shifts.append_array(piece_shifts.slice(run_start, i + 1))
 				run_start = -1

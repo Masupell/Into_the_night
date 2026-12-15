@@ -1,5 +1,5 @@
 {
-  "format": "rivers_level_width_taper",
+  "format": "rivers_level_width_taper_shift",
   "max_level": 7,
   "table_entries": 131070,
   "levels": [
@@ -45,6 +45,8 @@
     }
   ],
   "min_discharge": 100.0,
-  "layout": "table of (uint32 offset, uint32 bytes) per tile, then per tile pieces: uint16 count, count * (uint16 x, uint16 y, int16 level, uint16 width, uint8 taper + 128 for delta channels)",
+  "layout": "table of (uint32 offset, uint32 bytes) per tile, then per tile pieces: uint16 count, count * (uint16 x, uint16 y, int16 level, uint16 width, uint8 taper (0..127 for 0..taper_max) + 128 for delta channels, int8 shift (-127..127 for -shift_max..shift_max river widths to the left))",
+  "shift_max": 2.5,
+  "taper_max": 6.0,
   "source": "HydroRIVERS v1.0 (Lehner & Grill 2013), GRWL (Allen & Pavelsky 2018, CC BY 4.0)"
 }

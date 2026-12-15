@@ -507,12 +507,14 @@ static func surface_heights(detail_noise: FastNoiseLite, sphere_points: PackedVe
 		result[i] = macro_height + offset
 	return result
 
+# Half width per point, then per point how far the middle moves along the ribbon's across direction (joins)
 static func river_half_widths(tile: TerrainTile, width_scale: float, wide_scale: float, wide_from: float, min_width: float, channel_scale: float, channel_min_width: float) -> PackedFloat32Array:
 	var points := tile.river_points
 	@warning_ignore("integer_division")
 	var count: int = points.size() / 5
+	var shifts := tile.river_shifts
 	var result := PackedFloat32Array()
-	result.resize(count)
+	result.resize(count * 2)
 	for i in range(count):
 		var width := points[i * 5 + 3]
 		var game_width: float
@@ -521,6 +523,8 @@ static func river_half_widths(tile: TerrainTile, width_scale: float, wide_scale:
 		else:
 			game_width = maxf(minf(width, wide_from) * width_scale + maxf(width - wide_from, 0.0) * wide_scale, min_width)
 		result[i] = game_width * points[i * 5 + 4] * 0.5
+		if shifts.size() == count:
+			result[count + i] = -game_width * shifts[i] # left is -across
 	return result
 
 static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array, uv_min: Vector2, uv_max: Vector2, corners: Array, grid_size: int, ext_cache: PackedFloat64Array, surfaces: PackedFloat32Array, waters: PackedFloat32Array, tile_of: PackedByteArray, this_tile: int, radius: float, height: float, bed_depth: float, bank_slope: float, bank_reach: float) -> PackedFloat32Array:
@@ -545,6 +549,8 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 	var s3 := CubeSphere.spherify(c3)
 	var min_cell := minf(minf(s0.distance_to(s1), s3.distance_to(s2)), minf(s0.distance_to(s3), s1.distance_to(s2))) * radius / grid_size * 0.7
 	var points := tile.river_points
+	@warning_ignore("integer_division")
+	var point_count: int = points.size() / 5
 	var slope := maxf(bank_slope, 0.001)
 
 	var max_surface := -INF
@@ -561,8 +567,10 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 				continue
 			var half_a := half_widths[i]
 			var half_b := half_widths[i + 1]
+			var offset_a := half_widths[point_count + i]
+			var offset_b := half_widths[point_count + i + 1]
 			var reach := clampf((max_surface - minf(level_a, level_b)) / slope, 0.0, bank_reach)
-			var limit := maxf(half_a, half_b) + reach
+			var limit := maxf(half_a + absf(offset_a), half_b + absf(offset_b)) + reach
 			var look := limit / min_cell + 1.0
 			var gax := (points[i * 5] - x_min) * cells_x + 1.0
 			var gay := (points[i * 5 + 1] - y_min) * cells_y + 1.0
@@ -597,6 +605,19 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 			var dx := px * sqrt(1.0 - y2 / 2.0 - z2 / 2.0 + y2 * z2 / 3.0) - ax
 			var dy := py * sqrt(1.0 - z2 / 2.0 - x2 / 2.0 + z2 * x2 / 3.0) - ay
 			var dz := pz * sqrt(1.0 - x2 / 2.0 - y2 / 2.0 + x2 * y2 / 3.0) - az
+			if offset_a != 0.0 or offset_b != 0.0:
+				# the middle moved sideways, across like the ribbon: direction x up
+				var cx := dy * az - dz * ay
+				var cy := dz * ax - dx * az
+				var cz := dx * ay - dy * ax
+				var c_length := sqrt(cx * cx + cy * cy + cz * cz) * radius
+				if c_length > 0.0:
+					ax += cx * offset_a / c_length
+					ay += cy * offset_a / c_length
+					az += cz * offset_a / c_length
+					dx += cx * (offset_b - offset_a) / c_length
+					dy += cy * (offset_b - offset_a) / c_length
+					dz += cz * (offset_b - offset_a) / c_length
 			var length2 := dx * dx + dy * dy + dz * dz
 			var limit2 := limit * limit / (radius * radius)
 
@@ -622,7 +643,7 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 					if distance > half + bank_reach:
 						continue
 					var level := maxf(lerpf(level_a, level_b, t), waters[e] * height + RIVER_ABOVE_WATER) # same as the ribbon
-					var cap := maxf(level - bed_depth * lerpf(taper_a, taper_b, t), level + (distance - half) * bank_slope)
+					var cap := maxf(level - bed_depth * minf(lerpf(taper_a, taper_b, t), 1.0), level + (distance - half) * bank_slope)
 					if distance > half:
 						cap = maxf(cap, waters[e] * height) # banks not under a lake next to it, the bed can be, the lake water fills it
 					if cap < surfaces[e]:
@@ -739,6 +760,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 				var pos := run_positions[k]
 				var up := run_ups[k]
 				var half := half_widths[i]
+				var offset := half_widths[point_count + i]
 				var taper := points[i * 5 + 4]
 				var lake_depth := run_lake_depths[k]
 				var direction: Vector3
@@ -753,6 +775,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					pos = pos.lerp(run_positions[1], t)
 					up = up.lerp(run_ups[1], t)
 					half = lerpf(half, half_widths[i + 1], t)
+					offset = lerpf(offset, half_widths[point_count + i + 1], t)
 					taper = lerpf(taper, points[i * 5 + 9], t)
 					lake_depth = lerpf(lake_depth, run_lake_depths[1], t)
 				elif k == count - 1:
@@ -765,6 +788,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 					pos = run_positions[k - 1].lerp(pos, t)
 					up = run_ups[k - 1].lerp(up, t)
 					half = lerpf(half_widths[i - 1], half, t)
+					offset = lerpf(half_widths[point_count + i - 1], offset, t)
 					taper = lerpf(points[i * 5 - 1], taper, t)
 					lake_depth = lerpf(run_lake_depths[k - 1], lake_depth, t)
 				else:
@@ -773,6 +797,7 @@ static func calculate_river_mesh(tile: TerrainTile, half_widths: PackedFloat32Ar
 
 				var across := direction.cross(up).normalized()
 				var side := across * half
+				pos += across * offset
 				vertices.append(pos - side)
 				vertices.append(pos + side)
 				normals.append(up)

@@ -362,7 +362,6 @@ func _rebuild_chunks():
 func _update_river_bed():
 	if river_material:
 		river_material.set_shader_parameter("bed_depth", river_bed_depth)
-		river_material.set_shader_parameter("bank_slope", river_bank_slope)
 
 # 1 normal, 2 through the ground, 3 hidden
 func set_river_view(view: int):

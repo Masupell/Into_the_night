@@ -21,6 +21,8 @@ var water: PackedFloat32Array
 # Polylines going downstream: x, y (0..1 across the tile), level (same units as the heights), real width in meters
 # (negative for delta channels), taper
 var river_points: PackedFloat32Array
+# Per point: the middle moves this many widths to the left (looking downstream), at joins
+var river_shifts: PackedFloat32Array
 # First point of each piece, the last entry is the end
 var river_starts: PackedInt32Array
 var river_pieces: int = 0
