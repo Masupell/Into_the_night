@@ -9,6 +9,7 @@ const WATER_FORMAT := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_S
 const NO_MORPH := -1000.0
 const RIVER_ABOVE_WATER := 0.05
 
+const BANK_BLEND_FROM := 0.3
 const RIVER_SIDE_DROP := 3.0
 const RIVER_SIDE_WIDTH := 3.0
 
@@ -649,6 +650,10 @@ static func carve_river_beds(tile: TerrainTile, half_widths: PackedFloat32Array,
 					var cap := maxf(level - bed_depth * minf(lerpf(taper_a, taper_b, t), 1.0), level + (distance - half) * bank_slope)
 					if distance > half:
 						cap = maxf(cap, waters[e] * height) # banks not under a lake next to it, the bed can be, the lake water fills it
+						var back := (distance - half) / bank_reach
+						if back > BANK_BLEND_FROM:
+							back = (back - BANK_BLEND_FROM) / (1.0 - BANK_BLEND_FROM)
+							cap = lerpf(cap, surfaces[e], back * back * (3.0 - 2.0 * back))
 					if cap < surfaces[e]:
 						surfaces[e] = cap
 	return surfaces
