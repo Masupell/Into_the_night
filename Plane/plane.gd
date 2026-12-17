@@ -153,7 +153,8 @@ func _physics_process(delta: float) -> void:
 	true_pos = global_position - planet.global_position
 
 	if not is_nan(remote_ground):
-		var min_distance: float = planet.radius + remote_ground + 2.0
+		var clearance := -5.0 if planet.has_colliders_at(true_pos) else 2.0 # near the player only when it fell through
+		var min_distance: float = planet.radius + remote_ground + clearance
 		if true_pos.length() < min_distance:
 			global_position += planet_up * (min_distance - true_pos.length())
 			fall_speed = 0.0

@@ -62,7 +62,8 @@ func _process(delta: float) -> void:
 			_stop_falling(up)
 	else:
 		var true_pos := global_position - planet.global_position
-		var min_distance: float = planet.radius + remote_ground + half_height
+		var clearance := -5.0 if planet.has_colliders_at(true_pos) else half_height
+		var min_distance: float = planet.radius + remote_ground + clearance
 		if true_pos.length() < min_distance:
 			global_position += up * (min_distance - true_pos.length())
 			_stop_falling(up)

@@ -522,6 +522,9 @@ func from_lat_lon_height(latitude: float, longitude: float, height: float) -> Ve
 	var lon := deg_to_rad(longitude)
 	return Vector3(cos(lat) * cos(lon), -sin(lat), cos(lat) * sin(lon)) * (radius + height)
 
+func has_colliders_at(planet_pos: Vector3) -> bool:
+	return planet_pos.distance_to(controlled_position()) < collision_radius * 0.8
+
 # Planet space position of what the player controls
 func controlled_position() -> Vector3:
 	if camera_controller:
