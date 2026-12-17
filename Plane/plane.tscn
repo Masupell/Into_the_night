@@ -6,8 +6,6 @@
 [sub_resource type="SphereShape3D" id="SphereShape3D_3yy4i"]
 radius = 1.8
 
-[sub_resource type="SphereShape3D" id="SphereShape3D_jqh3c"]
-
 [node name="Plane" unique_id=155938384 instance=ExtResource("1_q6h1r")]
 collision_layer = 2
 script = ExtResource("2_3yy4i")
@@ -31,13 +29,4 @@ transform = Transform3D(0.98480767, -0.17364818, -7.590404e-09, 0, -4.3711385e-0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16127431, 1.8315586)
 shape = SubResource("SphereShape3D_3yy4i")
 
-[node name="Pivot" type="Node3D" parent="." index="2" unique_id=104700495]
-top_level = true
-
-[node name="SpringArm3D" type="SpringArm3D" parent="Pivot" index="0" unique_id=138537075]
-shape = SubResource("SphereShape3D_jqh3c")
-spring_length = 8.0
-
-[node name="Camera3D" type="Camera3D" parent="Pivot/SpringArm3D" index="0" unique_id=235900995]
-fov = 80.0
-far = 100000.0
+[node name="Pivot" type="Marker3D" parent="." index="2" unique_id=506310187]

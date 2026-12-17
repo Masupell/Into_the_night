@@ -1,0 +1,16 @@
+[gd_scene format=3 uid="uid://32eje6ugb5jx"]
+
+[ext_resource type="Script" uid="uid://6c6ewmemkpsx" path="res://Player/player.gd" id="1_player"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_mh6v0"]
+radius = 0.4
+height = 1.8
+
+[node name="Player" type="CharacterBody3D" unique_id=860842120]
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1102454883]
+shape = SubResource("CapsuleShape3D_mh6v0")
+
+[node name="Head" type="Marker3D" parent="." unique_id=467163348]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)

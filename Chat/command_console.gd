@@ -1,4 +1,4 @@
-class_name CommandConsule
+class_name CommandConsole
 extends CanvasLayer
 
 signal console_toggled(is_open: bool)

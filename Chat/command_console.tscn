@@ -1,13 +1,13 @@
 [gd_scene format=3 uid="uid://dpmivd6uisae0"]
 
-[ext_resource type="Script" uid="uid://cmweph574n3l" path="res://Chat/command_consule.gd" id="1_qyuae"]
+[ext_resource type="Script" uid="uid://vpwvfsu58y6l" path="res://Chat/command_console.gd" id="1_qv0yk"]
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_5li8a"]
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_qyuae"]
 
-[node name="CommandConsule" type="CanvasLayer" unique_id=1685191752]
-script = ExtResource("1_qyuae")
+[node name="CommandConsole" type="CanvasLayer" unique_id=1685191752]
+script = ExtResource("1_qv0yk")
 
 [node name="Control" type="Control" parent="." unique_id=1083196839]
 layout_mode = 3
@@ -16,6 +16,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+mouse_filter = 2
 
 [node name="MarginContainer" type="MarginContainer" parent="Control" unique_id=1585633002]
 layout_mode = 1

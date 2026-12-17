@@ -2,6 +2,7 @@ class_name WorldCommands
 extends RefCounted
 
 var planet: Planet
+var camera_controller: CameraController
 var command_processor: CommandProcessor
 
 var show_borders: bool = false
@@ -12,9 +13,10 @@ const VISIBILITY_MAP := {
 	"hide": 2
 }
 
-func _init(processor: CommandProcessor, _planet: Planet) -> void:
+func _init(processor: CommandProcessor, _planet: Planet, _camera_controller: CameraController = null) -> void:
 	command_processor = processor
 	planet = _planet
+	camera_controller = _camera_controller
 	register_all()
 
 func register_all():
@@ -31,12 +33,12 @@ func register_all():
 		}
 	})
 
-	var camera_command = "camera <mode:any|plane,free,debug>"
-	command_processor.register_command(camera_command, cmd_camera, "Switches between plane, freecam and debug cam",
+	var camera_command = "camera <mode:any|game,free,debug>"
+	command_processor.register_command(camera_command, cmd_camera, "Switches between game, freecam and debug cam",
 	{
 		"mode":
 			{
-				"plane": 1,
+				"game": 1,
 				"free": 2,
 				"debug": 3
 			}
@@ -105,23 +107,31 @@ func cmd_time_speed(ctx: CommandContext) -> String:
 	return ""
 
 func cmd_camera(context: CommandContext) -> String:
+	if not camera_controller:
+		return "CameraController not assigned."
+
 	var value := context.get_int("mode")
 
 	match value:
 		1:
-			if planet.camera_mode != 1:
-				planet.switch_to_plane()
-				command_processor.console.add_message("[color=green]Switched to Plane View[/color]")
+			camera_controller.enable_debug(false)
+			if camera_controller.in_vehicle:
+				camera_controller.enter_vehicle() # restores 3rd-person (default) or last vehicle view
+				command_processor.console.add_message("[color=green]Switched to player vehicle camera[/color]")
+			else:
+				camera_controller.set_mode(CameraController.ViewMode.FIRST_PERSON)
+				command_processor.console.add_message("[color=green]Switched to player camera[/color]")
 		2:
-			if planet.camera_mode != 2:
-				planet.switch_to_free()
+			if camera_controller.current_mode != CameraController.ViewMode.FREE_FLY:
+				camera_controller.enable_debug(false)
+				camera_controller.set_mode(CameraController.ViewMode.FREE_FLY)
 				command_processor.console.add_message("[color=green]Switched to free fly mode[/color]")
 		3:
-			if planet.camera_mode != 3:
-				planet.switch_to_free(true)
-				command_processor.console.add_message("[color=green]Switched to debug[/color]")
+			if camera_controller.current_mode != CameraController.ViewMode.DEBUG:
+				camera_controller.enable_debug(true)
+				command_processor.console.add_message("[color=green]Switched to debug camera[/color]")
 		_:
-			return "Invalid Argument. Expected 1/plane, 2/free, or 3/debug."
+			return "Invalid Argument. Expected 1/game, 2/free, or 3/debug."
 	return ""
 
 # Returns the target position in planet space, or an error text
@@ -152,8 +162,6 @@ func cmd_plane_position(context: CommandContext) -> String:
 	return ""
 
 func cmd_plane_here(_context: CommandContext) -> String:
-	if planet.camera_mode == 1:
-		return "Already looking at the plane"
 	planet.move_plane_to_view()
 	command_processor.console.add_message("[color=green]Plane moved here[/color]")
 	return ""

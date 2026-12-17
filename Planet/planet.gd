@@ -86,13 +86,9 @@ var root_quads: Array[Quad] = []
 var split_distances: Array[float] = []
 var terrain_time: float = 0.0 # for the chunk morphing
 
-@onready var camera = get_viewport().get_camera_3d() # main camera, for LOD and culling
-var camera_mode = 2 # 1 plane, 2 free cam, 3 debug camera
-var main_mode = 2 # 1 plane, 2 free cam, stays during debug
+@export var camera_controller: CameraController
 @export var near_per_clearance: float = 0.002
-var base_near: Dictionary = {} # Camera3D -> near from the scene
 
-#var world_image: Image
 var terrain_data: TerrainData
 var world_texture: ImageTexture
 
@@ -130,9 +126,6 @@ var min_terrain_radius: float # ocean floor
 var edge_length: float
 
 @export var plane: AirPlane
-@export var free_cam: FreeCam
-@export var flight_hud: FligthHUD
-@export var canvas_layer: CanvasLayer
 
 # True position of the current controller, relative to the planets center
 var true_x: float = 0.0
@@ -140,25 +133,17 @@ var true_y: float = 0.0
 var true_z: float = 0.0
 
 func _ready() -> void:
-	#for level in range(17):
-		#var chunk_world_size = (radius * 2.0 / sqrt(3.0)) / pow(2, level)
-		#print(level, ": ", chunk_world_size)
-
 	edge_length = (radius * 2.0) / sqrt(3.0)
 	min_terrain_radius = radius - max_depth_ratio * max_height
 	atmosphere_radius = radius + atmosphere_height
 	orbit_distance = radius * orbit_distance_factor
 
-	free_cam.global_position.z = radius + start_altitude
-	#plane.global_position = free_cam.global_position
-	seed_origin_from(free_cam.global_position)
-	free_cam.global_position = Vector3.ZERO
-	plane.global_position = Vector3.ZERO
+	var start_pos := Vector3(0.0, 0.0, radius + start_altitude)
+	seed_origin_from(start_pos)
+	if plane:
+		plane.global_position = Vector3.ZERO
 
 	planet_seed = randi()
-	#generate_world_texture()
-	#world_from_texture()
-	#world_from_etopo()
 	world_from_baked_tiles()
 
 	detail_noise.seed = planet_seed + 4321
@@ -220,7 +205,7 @@ func _ready() -> void:
 		root_quads.append(q)
 		q.draw_chunk()
 
-	world_commands = WorldCommands.new(command_processor, self)
+	world_commands = WorldCommands.new(command_processor, self, camera_controller)
 
 func _process(delta: float) -> void:
 	terrain_time += delta
@@ -229,18 +214,13 @@ func _process(delta: float) -> void:
 	for chunk: Chunk in chunk_container.get_children():
 		chunk.poll_task()
 
-	if not camera:
-		camera = get_viewport().get_camera_3d()
+	var active_cam := camera_controller.get_active_camera() if camera_controller else get_viewport().get_camera_3d()
+	if not active_cam:
 		return
 
-	#var cam_pos = to_local(camera.global_position) # as long as planet is on 0,0,0 'to_local' does not matter
-	var cam_pos = get_true_position()
-	update_camera_planes(camera)
-	var view_camera := get_viewport().get_camera_3d()
-	if view_camera and view_camera != camera:
-		update_camera_planes(view_camera)
+	var cam_pos := camera_controller.get_lod_reference_true_pos() if camera_controller else get_true_position()
 	var frustum_planes = []
-	for p in camera.get_frustum():
+	for p in active_cam.get_frustum():
 		frustum_planes.append(Plane(p.normal, p.d - p.normal.dot(global_position)))
 	for q in root_quads:
 		q.update_lod(cam_pos, frustum_planes)
@@ -259,7 +239,6 @@ func _process(delta: float) -> void:
 	terrain_material.set_shader_parameter("planet_center", global_position)
 	river_material.set_shader_parameter("planet_center", global_position)
 	water_material.set_shader_parameter("planet_center", global_position)
-	update_star_visibility(sun_dir, delta)
 
 # Wait for running tasks, otherwise they write into freed chunks
 func _exit_tree() -> void:
@@ -291,42 +270,18 @@ func compute_lod_thresholds():
 	while lod_level_limit < max_lod_level and edge_size / float(1 << (lod_level_limit + 1)) / grid_size_for_level(lod_level_limit + 1) >= min_vertex_spacing:
 		lod_level_limit += 1
 
-# Far: horizon + how far the atmosphere still shows behind it
-# Near: grows with the height (not for the plane camera)
-func update_camera_planes(cam: Camera3D):
-	if not base_near.has(cam):
-		base_near[cam] = cam.near
-	var pos: Vector3 = get_true_position() + cam.global_position
-	var dist := pos.length()
-
-	# under water only the ocean floor blocks the view
-	@warning_ignore("incompatible_ternary")
-	var occluder: float = radius if dist > radius else min_terrain_radius
-	var top := maxf(atmosphere_radius, radius + max_height)
-	var to_horizon := sqrt(maxf(0.0, dist * dist - occluder * occluder))
-	var behind_horizon := sqrt(top * top - occluder * occluder)
-	cam.far = (to_horizon + behind_horizon) * 1.05
-	if cam == get_viewport().get_camera_3d():
-		(atmosphere.material_override as ShaderMaterial).set_shader_parameter("max_draw_distance", cam.far * 0.9)
-
-	var near: float = base_near[cam]
-	if cam != plane.camera:
-		var clearance := dist - (radius + max_height)
-		near = maxf(near, clearance * near_per_clearance)
-	cam.near = near
-
 # Colliders for visible chunks near the player, nearest first, within the budget
 func update_colliders():
-	var player := get_true_position()
+	var player_pos := camera_controller.get_lod_reference_true_pos() if camera_controller else get_true_position()
 	var wanted := [] # [center distance, surface distance, chunk]
 	for chunk: Chunk in chunk_container.get_children():
 		if not chunk.is_ready or chunk.owner_quad == null or chunk.is_pending_recycle:
 			continue
-		var distance := chunk.owner_quad.surface_distance(player)
+		var distance := chunk.owner_quad.surface_distance(player_pos)
 		if chunk.collider == null or chunk.collider_outdated:
 			if distance < collision_radius and chunk.visible:
 				# sorted by center, the surface distance is 0 for all chunks around
-				wanted.append([chunk.owner_quad.center_distance(player), distance, chunk])
+				wanted.append([chunk.owner_quad.center_distance(player_pos), distance, chunk])
 		elif distance > collision_radius * 1.5:
 			chunk.remove_collider()
 
@@ -391,10 +346,7 @@ func request_chunk() -> Chunk:
 
 func return_chunk(c: Chunk):
 	c.visible = false
-	#c.mesh = null
 	free_chunks.append(c)
-	#if c.get_parent():
-		#c.get_parent().remove_child(c)
 
 
 func get_true_position() -> Vector3:
@@ -409,10 +361,11 @@ func shift_origin(moved_by: Vector3):
 	global_position = -get_true_position()
 	update_chunk_positions()
 
-	if main_mode != 1 and plane:
+	if plane and (not camera_controller or camera_controller.current_mode != CameraController.ViewMode.VEHICLE):
 		plane.global_position -= moved_by
-	if camera_mode == 3:
-		free_cam.debug_camera.global_position -= moved_by
+
+	if camera_controller:
+		camera_controller.on_origin_shifted(moved_by)
 
 # Like ground_height_at, but loads the finest tile, NAN until then
 func ground_height_loading(dir: Vector3) -> float:
@@ -462,7 +415,7 @@ func update_chunk_positions():
 
 func world_from_texture():
 	var image = load("res://Planet/earth_map.png").get_image()
-	terrain_data = TerrainData.new(terrain_max_tile_level, terrain_tile_size, ImageSource.new(image, 0.08)) # 0.08 is roughly the sea
+	terrain_data = TerrainData.new(terrain_max_tile_level, terrain_tile_size, ImageSource.new(image, 0.08))
 	world_texture = ImageTexture.create_from_image(image)
 
 func world_from_etopo():
@@ -484,7 +437,9 @@ func update_sun_position():
 
 # Stars fade out like the eye adapts to the brightest thing: day sky, the sun, sunlit ground
 func update_star_visibility(sun_dir: Vector3, delta: float):
-	var cam := get_viewport().get_camera_3d()
+	var cam := camera_controller.get_active_camera() if camera_controller else get_viewport().get_camera_3d()
+	if not cam:
+		return
 	var pos := cam.global_position - global_position
 	var dist := pos.length()
 	var up := pos / dist
@@ -540,8 +495,8 @@ func update_orbit_speed():
 func set_time_hours(target_hours: float):
 	var hours = wrapf(target_hours, 0.0, 24.0)
 
-	var planet_up = get_true_position().normalized() # Have to change that later, but for now it works
-	var plane_equator = planet_up.slide(Vector3.DOWN).normalized() #Vector3.DOWN is northpole
+	var planet_up = get_true_position().normalized()
+	var plane_equator = planet_up.slide(Vector3.DOWN).normalized()
 	var plane_longitude = atan2(plane_equator.z, plane_equator.x)
 	sun_orbit_angle = ((hours - 12.0) / 24.0) * TAU + plane_longitude
 
@@ -550,27 +505,6 @@ func set_time_hours(target_hours: float):
 func set_time_speed(multiplier: float):
 	time_speed_multiplier = multiplier
 	update_orbit_speed()
-
-
-# Debug camera: LOD and colliders keep following the main controller
-func switch_to_free(debug: bool = false):
-	if debug:
-		var view_camera := get_viewport().get_camera_3d()
-		free_cam.process_mode = Node.PROCESS_MODE_INHERIT
-		camera_mode = free_cam.set_debug_mode(true, view_camera.global_transform)
-		canvas_layer.visible = true
-		flight_hud.visible = false
-		return
-
-	if main_mode == 1: # start at the plane view
-		free_cam.main_camera.rotation = Vector3.ZERO
-		free_cam.global_transform = plane.camera.global_transform
-	main_mode = 2
-	camera = free_cam.main_camera
-	free_cam.process_mode = Node.PROCESS_MODE_INHERIT
-	canvas_layer.visible = true
-	flight_hud.visible = false
-	camera_mode = free_cam.set_debug_mode(false)
 
 # --- Coordinates ---
 # Degrees, north pole at -Y, longitude 0 along +X, growing towards +Z. Height above sea level
@@ -590,8 +524,8 @@ func from_lat_lon_height(latitude: float, longitude: float, height: float) -> Ve
 
 # Planet space position of what the player controls
 func controlled_position() -> Vector3:
-	if camera_mode == 3:
-		return get_true_position() + free_cam.debug_camera.global_position
+	if camera_controller:
+		return camera_controller.get_lod_reference_true_pos()
 	return get_true_position()
 
 func plane_position() -> Vector3:
@@ -616,33 +550,29 @@ func _ground_frame(up: Vector3) -> Basis:
 func teleport_controlled(target: Vector3):
 	var current := controlled_position()
 	var turn := _turn_between(current, target)
-	if camera_mode == 3:
-		var debug_camera: Camera3D = free_cam.debug_camera
-		debug_camera.global_basis = turn * debug_camera.global_basis
-		debug_camera.global_position = target - get_true_position()
-		return
-	if main_mode == 1:
+	if plane and camera_controller and camera_controller.current_mode == CameraController.ViewMode.VEHICLE:
 		plane.global_basis = turn * plane.global_basis
-		plane.pivot.global_basis = turn * plane.pivot.global_basis
-	else:
-		free_cam.main_camera.global_basis = turn * free_cam.main_camera.global_basis
+	elif camera_controller and camera_controller.rig_pivot:
+		camera_controller.rig_pivot.global_basis = turn * camera_controller.rig_pivot.global_basis
 	shift_origin(target - current)
 
 func teleport_plane(target: Vector3):
 	var current := plane_position()
 	var turn := _turn_between(current, target)
 	plane.global_basis = turn * plane.global_basis
-	plane.pivot.global_basis = turn * plane.pivot.global_basis
-	if main_mode == 1:
+	if camera_controller and camera_controller.current_mode == CameraController.ViewMode.VEHICLE:
 		shift_origin(target - current)
 	else:
 		plane.global_position = target - get_true_position()
 
 # Plane in front of the camera, level, standing still
 func move_plane_to_view():
-	var view_camera := get_viewport().get_camera_3d()
+	var view_camera := camera_controller.get_active_camera() if camera_controller else get_viewport().get_camera_3d()
+	if not view_camera:
+		return
 	var look := -view_camera.global_basis.z
-	var plane_pos: Vector3 = view_camera.global_position + look * plane.spring_arm.spring_length
+	var dist := camera_controller.chase_distance if camera_controller else 8.0
+	var plane_pos: Vector3 = view_camera.global_position + look * dist
 	var up := (get_true_position() + plane_pos).normalized()
 	var forward := look.slide(up).normalized()
 	if forward.length_squared() < 0.001:
@@ -650,21 +580,6 @@ func move_plane_to_view():
 
 	plane.global_position = plane_pos
 	plane.global_basis = Basis.looking_at(-forward, up) # flies along +Z
-	plane.pivot.global_basis = Basis.looking_at(forward, up)
 	plane.velocity = Vector3.ZERO
 	plane.move_speed = 0.0
 	plane.fall_speed = 0.0
-
-func switch_to_plane():
-	free_cam.set_debug_mode(false)
-	if main_mode != 1:
-		main_mode = 1
-		var plane_pos: Vector3 = plane.global_position
-		shift_origin(plane_pos)
-		plane.global_position = Vector3.ZERO
-	plane.camera.current = true
-	camera = plane.camera
-	free_cam.process_mode = Node.PROCESS_MODE_DISABLED
-	canvas_layer.visible = false
-	flight_hud.visible = true
-	camera_mode = 1

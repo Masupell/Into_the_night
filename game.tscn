@@ -2,19 +2,24 @@
 
 [ext_resource type="PackedScene" uid="uid://clrkw476pp5vs" path="res://Plane/plane.tscn" id="1_80nbo"]
 [ext_resource type="PackedScene" uid="uid://ccha377xjouqv" path="res://Planet/planet.tscn" id="1_ryrav"]
-[ext_resource type="Script" uid="uid://bimb2hbeu4ma2" path="res://Planet/camera.gd" id="2_e2o6t"]
-[ext_resource type="PackedScene" uid="uid://dpmivd6uisae0" path="res://Chat/command_consule.tscn" id="3_7jktm"]
+[ext_resource type="PackedScene" uid="uid://dpmivd6uisae0" path="res://Chat/command_console.tscn" id="3_j5wjh"]
+[ext_resource type="PackedScene" uid="uid://32eje6ugb5jx" path="res://Player/player.tscn" id="3_vef74"]
 [ext_resource type="PackedScene" uid="uid://cxod68oswlvw3" path="res://Plane/Hud/flight_hud.tscn" id="4_ryrav"]
 [ext_resource type="Script" uid="uid://d4nlbeiwft36b" path="res://Chat/command_processor.gd" id="5_eow3j"]
 [ext_resource type="Shader" uid="uid://csd5epoioahsf" path="res://Sky/stars.gdshader" id="6_stars"]
-[ext_resource type="Script" path="res://Sky/sky.gd" id="7_sky"]
-
-[sub_resource type="SphereShape3D" id="SphereShape3D_feb5d"]
-radius = 1.5
+[ext_resource type="Script" uid="uid://bfbe21h4t0rwt" path="res://Sky/sky.gd" id="7_sky"]
+[ext_resource type="Script" uid="uid://0p62i1ns4tpe" path="res://Camera/camera_controller.gd" id="9_vef74"]
+[ext_resource type="Script" uid="uid://bl7c2ch7eaja3" path="res://UI/game_ui.gd" id="10_gameui"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_stars"]
 shader = ExtResource("6_stars")
 shader_parameter/star_brightness = 1.0
+shader_parameter/sun_size_deg = 1.0
+shader_parameter/sun_color = Color(1, 0.95, 0.85, 1)
+shader_parameter/sun_energy = 20.0
+shader_parameter/limb_darkening = 0.5
+shader_parameter/glow_energy = 0.6
+shader_parameter/glow_width_deg = 3.0
 
 [sub_resource type="Sky" id="Sky_stars"]
 sky_material = SubResource("ShaderMaterial_stars")
@@ -26,37 +31,25 @@ sky = SubResource("Sky_stars")
 ambient_light_source = 1
 reflected_light_source = 1
 
+[sub_resource type="SphereShape3D" id="SphereShape3D_vef74"]
+
 [node name="Game" type="Node3D" unique_id=1528733142]
 
-[node name="Planet" parent="." unique_id=262084446 node_paths=PackedStringArray("command_processor", "plane", "free_cam", "flight_hud", "canvas_layer") instance=ExtResource("1_ryrav")]
+[node name="Planet" parent="." unique_id=262084446 node_paths=PackedStringArray("camera_controller", "command_processor", "plane") instance=ExtResource("1_ryrav")]
+camera_controller = NodePath("../CameraController")
 command_processor = NodePath("../CommandProcessor")
 plane = NodePath("../Plane")
-free_cam = NodePath("../Camera")
-flight_hud = NodePath("../FlightHud")
-canvas_layer = NodePath("../CanvasLayer")
 
-[node name="Plane" parent="." unique_id=155938384 node_paths=PackedStringArray("hud", "planet", "console") instance=ExtResource("1_80nbo")]
+[node name="Plane" parent="." unique_id=155938384 node_paths=PackedStringArray("hud", "planet", "camera_controller", "console") instance=ExtResource("1_80nbo")]
 hud = NodePath("../FlightHud")
 planet = NodePath("../Planet")
-console = NodePath("../CommandConsule")
+camera_controller = NodePath("../CameraController")
+console = NodePath("../CommandConsole")
 
-[node name="Camera" type="CharacterBody3D" parent="." unique_id=1443870062 node_paths=PackedStringArray("console", "planet")]
-collision_layer = 2
-script = ExtResource("2_e2o6t")
-console = NodePath("../CommandConsule")
+[node name="Player" parent="." unique_id=860842120 node_paths=PackedStringArray("planet") instance=ExtResource("3_vef74")]
 planet = NodePath("../Planet")
 
-[node name="Camera3D" type="Camera3D" parent="Camera" unique_id=1400018597]
-current = true
-far = 100000.0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Camera" unique_id=96278386]
-shape = SubResource("SphereShape3D_feb5d")
-
-[node name="Debug" type="Camera3D" parent="." unique_id=897326935]
-far = 100000.0
-
-[node name="CommandConsule" parent="." unique_id=1685191752 instance=ExtResource("3_7jktm")]
+[node name="CommandConsole" parent="." unique_id=1685191752 instance=ExtResource("3_j5wjh")]
 
 [node name="FlightHud" parent="." unique_id=357306920 instance=ExtResource("4_ryrav")]
 visible = false
@@ -70,9 +63,37 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1877350921]
-script = ExtResource("7_sky")
 environment = SubResource("Environment_stars")
+script = ExtResource("7_sky")
 
 [node name="CommandProcessor" type="Node" parent="." unique_id=572393034 node_paths=PackedStringArray("console")]
 script = ExtResource("5_eow3j")
-console = NodePath("../CommandConsule")
+console = NodePath("../CommandConsole")
+
+[node name="CameraController" type="Node" parent="." unique_id=1020917688 node_paths=PackedStringArray("planet", "player", "plane_anchor", "console", "rig_pivot", "spring_arm", "camera")]
+script = ExtResource("9_vef74")
+planet = NodePath("../Planet")
+player = NodePath("../Player")
+plane_anchor = NodePath("../Plane/Pivot")
+console = NodePath("../CommandConsole")
+rig_pivot = NodePath("RigPivot")
+spring_arm = NodePath("RigPivot/SpringArm3D")
+camera = NodePath("RigPivot/SpringArm3D/Camera3D")
+
+[node name="RigPivot" type="Node3D" parent="CameraController" unique_id=786823312]
+top_level = true
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraController/RigPivot" unique_id=479944241]
+shape = SubResource("SphereShape3D_vef74")
+spring_length = 8.0
+
+[node name="Camera3D" type="Camera3D" parent="CameraController/RigPivot/SpringArm3D" unique_id=1289318024]
+fov = 80.0
+far = 100000.0
+
+[node name="GameUI" type="Node" parent="." unique_id=49199543 node_paths=PackedStringArray("camera_controller", "flight_hud", "free_cam_layer", "speed_label")]
+script = ExtResource("10_gameui")
+camera_controller = NodePath("../CameraController")
+flight_hud = NodePath("../FlightHud")
+free_cam_layer = NodePath("../CanvasLayer")
+speed_label = NodePath("../CanvasLayer/Label")

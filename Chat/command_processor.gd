@@ -1,7 +1,7 @@
 class_name CommandProcessor
 extends Node
 
-@export var console: CommandConsule
+@export var console: CommandConsole
 var tree: CommandTree = CommandTree.new()
 
 func _ready() -> void:
