@@ -118,6 +118,10 @@ func _process(delta: float) -> void:
 	if not is_multiplayer_authority() or not planet:
 		return
 
+	if player:
+		player.is_focus = last_non_debug_mode == ViewMode.FIRST_PERSON and not in_vehicle
+		player.has_control = player.is_focus and current_mode == ViewMode.FIRST_PERSON and not is_typing
+
 	match current_mode:
 		ViewMode.FIRST_PERSON:
 			if player and not is_typing:
@@ -210,6 +214,8 @@ func get_lod_reference_true_pos() -> Vector3:
 func on_origin_shifted(moved_by: Vector3):
 	if current_mode == ViewMode.DEBUG and rig_pivot:
 		rig_pivot.global_position -= moved_by
+	if player and not player.is_focus:
+		player.global_position -= moved_by
 
 func _apply_mode_state(mode: ViewMode):
 	_is_tp_mode = mode == ViewMode.VEHICLE

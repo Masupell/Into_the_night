@@ -6,12 +6,27 @@ extends CharacterBody3D
 @export var max_head_pitch: float = deg_to_rad(80.0)
 @export var free_neck_angle: float = deg_to_rad(45.0)
 @export var upright_speed: float = 8.0 
+@export var gravity: float = 9.8
+@export var terminal_speed: float = 55.0 # at sea level
+@export var air_scale_height_ratio: float = 0.2
+@export var walk_speed: float = 5.0
+@export var run_speed: float = 9.0
+@export var jump_velocity: float = 5.0
+@export var sprint_jump_boost: float = 1.5
+@export var ground_acceleration: float = 40.0
+@export var air_acceleration: float = 5.0
+@export var half_height: float = 0.9
 
 @onready var head: Marker3D = $Head
 
 var is_weightless := false
+var is_focus := false
+var has_control := false
 
-func _physics_process(delta: float) -> void:
+func _ready() -> void:
+	process_priority = -1
+
+func _process(delta: float) -> void:
 	if not planet:
 		return
 	var up := _planet_up()
@@ -29,6 +44,69 @@ func _physics_process(delta: float) -> void:
 	else:
 		_turn_upright(up, delta)
 		up_direction = up
+
+	var remote_ground := NAN
+	if not is_focus:
+		remote_ground = planet.ground_height_loading(up)
+		if is_nan(remote_ground):
+			return
+
+	_move(up, delta)
+	move_and_slide()
+
+	if is_focus:
+		if global_position != Vector3.ZERO:
+			planet.shift_origin(global_position)
+			global_position = Vector3.ZERO
+		if planet.keep_above_ground(half_height + 0.1):
+			_stop_falling(up)
+	else:
+		var true_pos := global_position - planet.global_position
+		var min_distance: float = planet.radius + remote_ground + half_height
+		if true_pos.length() < min_distance:
+			global_position += up * (min_distance - true_pos.length())
+			_stop_falling(up)
+
+func _move(up: Vector3, delta: float):
+	var density := _air_density()
+	if density > 0.0:
+		var drag := gravity / (terminal_speed * terminal_speed) * density
+		velocity /= 1.0 + drag * velocity.length() * delta
+
+	var vertical := velocity.project(up)
+	var horizontal := velocity - vertical
+	vertical -= up * gravity * delta
+
+	if is_weightless:
+		velocity = horizontal + vertical
+		return
+
+	var input := Vector2.ZERO
+	var speed := walk_speed
+	if has_control:
+		input = Input.get_vector(&"left", &"right", &"forward", &"backward")
+		if Input.is_action_pressed(&"sprint"):
+			speed = run_speed
+	var forward := -global_basis.z.slide(up).normalized()
+	var right := global_basis.x.slide(up).normalized()
+	var wish := (right * input.x - forward * input.y) * speed
+
+	if is_on_floor():
+		horizontal = horizontal.move_toward(wish, ground_acceleration * delta)
+	elif wish != Vector3.ZERO:
+		var dir := wish.normalized()
+		horizontal += dir * clampf(wish.length() - horizontal.dot(dir), 0.0, air_acceleration * delta)
+
+	if is_on_floor() and has_control and Input.is_action_pressed(&"jump"):
+		vertical = up * jump_velocity
+		if speed == run_speed and wish != Vector3.ZERO:
+			var dir := wish.normalized()
+			horizontal += dir * maxf(0.0, run_speed + sprint_jump_boost - horizontal.dot(dir))
+	velocity = horizontal + vertical
+
+func _stop_falling(up: Vector3):
+	if velocity.dot(up) < 0.0:
+		velocity = velocity.slide(up)
 
 func look(relative: Vector2):
 	if is_weightless:
@@ -86,6 +164,12 @@ func _planet_up() -> Vector3:
 	if pos.length_squared() < 1.0:
 		return Vector3.ZERO
 	return pos.normalized()
+
+func _air_density() -> float:
+	var altitude := _altitude()
+	if altitude >= planet.atmosphere_height:
+		return 0.0
+	return exp(-maxf(altitude, 0.0) / (planet.atmosphere_height * air_scale_height_ratio))
 
 func _altitude() -> float:
 	return (planet.get_true_position() + global_position).length() - planet.radius
