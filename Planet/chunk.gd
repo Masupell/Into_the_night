@@ -882,6 +882,7 @@ static func river_point_position(points: PackedFloat32Array, i: int, x_min: floa
 
 # Only cells with water, at the water level. The water gets the depth of the ground under it (UV2.x)
 # The ground with the detail noise, but not the river carving: inside the river ribbons the rivers draw
+# Only the vertices the water triangles touch are kept, an inland chunk uploads a few instead of the whole grid
 static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float, height: float, terrain_center: PackedFloat64Array, sphere_points_cache: PackedFloat64Array, terrain_heights: PackedFloat32Array, water_levels: PackedFloat32Array) -> Dictionary:
 	var num_vertices = grid_size + 1
 	var total_vertices = num_vertices * num_vertices
@@ -897,49 +898,77 @@ static func calculate_water_mesh(grid: ChunkGrid, grid_size: int, radius: float,
 	if wet_count == 0:
 		return { "should_render": false }
 
-	var indices: PackedInt32Array = grid.water_indices
-	if wet_count < total_vertices:
-		var all_indices := indices
-		indices = PackedInt32Array()
-		indices.resize(all_indices.size())
-		var count := 0
-		for y in range(grid_size):
-			for x in range(grid_size):
-				var i: int = x + y * num_vertices
-				if wet[i] or wet[i + 1] or wet[i + num_vertices] or wet[i + num_vertices + 1]:
-					var cell: int = (x + y * grid_size) * 6
-					for k in range(6):
-						indices[count + k] = all_indices[cell + k]
-					count += 6
-		indices.resize(count)
+	# A drawn cell keeps all four corners, triangles can reference a dry corner next to the water
+	var needed := PackedByteArray()
+	needed.resize(total_vertices)
+	for y in range(grid_size):
+		for x in range(grid_size):
+			var i: int = x + y * num_vertices
+			if wet[i] or wet[i + 1] or wet[i + num_vertices] or wet[i + num_vertices + 1]:
+				needed[i] = 1
+				needed[i + 1] = 1
+				needed[i + num_vertices] = 1
+				needed[i + num_vertices + 1] = 1
+
+	var remap := PackedInt32Array()
+	remap.resize(total_vertices)
+	var compact_count := 0
+	for idx in range(total_vertices):
+		if needed[idx]:
+			remap[idx] = compact_count
+			compact_count += 1
+		else:
+			remap[idx] = -1
 
 	var mesh_array = []
 	mesh_array.resize(Mesh.ARRAY_MAX)
 
-	var vertices = PackedVector3Array()
-	var normals = PackedVector3Array()
-	var depths = PackedVector2Array()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var depths := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	vertices.resize(compact_count)
+	normals.resize(compact_count)
+	depths.resize(compact_count)
+	uvs.resize(compact_count)
 
-	vertices.resize(total_vertices)
-	normals.resize(total_vertices)
-	depths.resize(total_vertices)
+	var c := 0
+	for y in range(num_vertices):
+		for x in range(num_vertices):
+			var idx: int = x + y * num_vertices
+			if not needed[idx]:
+				continue
+			var sx := sphere_points_cache[idx * 3]
+			var sy := sphere_points_cache[idx * 3 + 1]
+			var sz := sphere_points_cache[idx * 3 + 2]
 
-	for idx in range(total_vertices):
-		var sx := sphere_points_cache[idx * 3]
-		var sy := sphere_points_cache[idx * 3 + 1]
-		var sz := sphere_points_cache[idx * 3 + 2]
+			# flat at the water level, but not too far under the ground
+			var ground := terrain_heights[idx]
+			var r := radius + maxf(water_levels[idx], ground - 1.0) * height
+			vertices[c] = Vector3(sx * r - terrain_center[0], sy * r - terrain_center[1], sz * r - terrain_center[2])
+			normals[c] = Vector3(sx, sy, sz)
+			depths[c] = Vector2((water_levels[idx] - ground) * height, 0.0) # under 0 on land, the shore is where it crosses
+			uvs[c] = Vector2(float(x) / grid_size, float(y) / grid_size) # same as ChunkGrid.water_uvs
+			c += 1
 
-		# flat at the water level, but not too far under the ground
-		var ground := terrain_heights[idx]
-		var r := radius + maxf(water_levels[idx], ground - 1.0) * height
-		vertices[idx] = Vector3(sx * r - terrain_center[0], sy * r - terrain_center[1], sz * r - terrain_center[2])
-		normals[idx] = Vector3(sx, sy, sz)
-		depths[idx] = Vector2((water_levels[idx] - ground) * height, 0.0) # under 0 on land, the shore is where it crosses
+	var all_indices := grid.water_indices
+	var indices := PackedInt32Array()
+	indices.resize(all_indices.size())
+	var count := 0
+	for y in range(grid_size):
+		for x in range(grid_size):
+			var i2: int = x + y * num_vertices
+			if wet[i2] or wet[i2 + 1] or wet[i2 + num_vertices] or wet[i2 + num_vertices + 1]:
+				var cell: int = (x + y * grid_size) * 6
+				for k in range(6):
+					indices[count + k] = remap[all_indices[cell + k]]
+				count += 6
+	indices.resize(count)
 
 	mesh_array[Mesh.ARRAY_VERTEX] = vertices
 	mesh_array[Mesh.ARRAY_INDEX] = indices
 	mesh_array[Mesh.ARRAY_NORMAL] = normals
-	mesh_array[Mesh.ARRAY_TEX_UV] = grid.water_uvs
+	mesh_array[Mesh.ARRAY_TEX_UV] = uvs
 	mesh_array[Mesh.ARRAY_TEX_UV2] = depths
 
 	return {
