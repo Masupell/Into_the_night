@@ -47,6 +47,9 @@ func register_all():
 	var plane_command = "plane { here | position <latitude:coord|~> <longitude:coord|~> [<height:coord|~>] }"
 	command_processor.register_command_multiple(plane_command, self, "Puts the plane in front of the current camera (level, standing still), or at a latitude, longitude and height above sea level. ~ is the plane's current value, ~5 relative to it")
 
+	var player_command = "player { here | position <latitude:coord|~> <longitude:coord|~> [<height:coord|~>] }"
+	command_processor.register_command_multiple(player_command, self, "Puts the player where the camera is, or at a latitude, longitude and height above sea level. ~ is the player's current value, ~5 relative to it")
+
 	var tp_command = "tp <latitude:coord|~> <longitude:coord|~> [<height:coord|~>]"
 	command_processor.register_command(tp_command, cmd_tp, "Teleports to latitude, longitude (degrees) and height above sea level (meters). ~ is the current value, ~5 relative to it, without height it stays the same")
 
@@ -164,6 +167,24 @@ func cmd_plane_position(context: CommandContext) -> String:
 func cmd_plane_here(_context: CommandContext) -> String:
 	planet.move_plane_to_view()
 	command_processor.console.add_message("[color=green]Plane moved here[/color]")
+	return ""
+
+func cmd_player_position(context: CommandContext) -> String:
+	if not camera_controller or not camera_controller.player:
+		return "No player assigned."
+	var target = coordinates_from(context, planet.to_lat_lon_height(planet.player_position()))
+	if target is String:
+		return target
+	planet.teleport_player(target)
+	var c := planet.to_lat_lon_height(target)
+	command_processor.console.add_message("[color=green]Player moved to %.4f, %.4f, %.0f m[/color]" % [c.x, c.y, c.z])
+	return ""
+
+func cmd_player_here(_context: CommandContext) -> String:
+	if not camera_controller or not camera_controller.player:
+		return "No player assigned."
+	planet.move_player_to_view()
+	command_processor.console.add_message("[color=green]Player moved here[/color]")
 	return ""
 
 func cmd_chunk_border(context: CommandContext) -> String:

@@ -534,6 +534,10 @@ func controlled_position() -> Vector3:
 func plane_position() -> Vector3:
 	return plane.global_position - global_position
 
+func player_position() -> Vector3:
+	var player := camera_controller.player
+	return player.global_position - global_position
+
 # Keeps heading and tilt relative to the ground
 func _turn_between(from: Vector3, to: Vector3) -> Basis:
 	var a := from.normalized()
@@ -555,6 +559,8 @@ func teleport_controlled(target: Vector3):
 	var turn := _turn_between(current, target)
 	if plane and camera_controller and camera_controller.current_mode == CameraController.ViewMode.VEHICLE:
 		plane.global_basis = turn * plane.global_basis
+	elif camera_controller and camera_controller.player and camera_controller.player.is_focus:
+		camera_controller.player.global_basis = turn * camera_controller.player.global_basis
 	elif camera_controller and camera_controller.rig_pivot:
 		camera_controller.rig_pivot.global_basis = turn * camera_controller.rig_pivot.global_basis
 	shift_origin(target - current)
@@ -567,6 +573,35 @@ func teleport_plane(target: Vector3):
 		shift_origin(target - current)
 	else:
 		plane.global_position = target - get_true_position()
+
+func teleport_player(target: Vector3):
+	var player := camera_controller.player
+	var current := player_position()
+	player.global_basis = _turn_between(current, target) * player.global_basis
+	player.velocity = Vector3.ZERO
+	if player.is_focus:
+		shift_origin(target - current)
+	else:
+		player.global_position = target - get_true_position()
+
+# Player head where the camera is, upright, looking the same way
+func move_player_to_view():
+	var player := camera_controller.player
+	var view_camera := camera_controller.get_active_camera()
+	if not view_camera:
+		return
+	var head_pos := view_camera.global_position
+	var up := (get_true_position() + head_pos).normalized()
+	var look := -view_camera.global_basis.z
+	var forward := look.slide(up).normalized()
+	if forward.length_squared() < 0.001:
+		forward = view_camera.global_basis.y.slide(up).normalized()
+
+	player.global_basis = Basis.looking_at(forward, up)
+	player.global_position = head_pos - up * player.head.position.y
+	var pitch := clampf(asin(clampf(look.dot(up), -1.0, 1.0)), -player.max_head_pitch, player.max_head_pitch)
+	player.head.basis = Basis(Vector3.RIGHT, pitch)
+	player.velocity = Vector3.ZERO
 
 # Plane in front of the camera, level, standing still
 func move_plane_to_view():
