@@ -65,12 +65,6 @@ func register_all():
 		"visible": VISIBILITY_MAP
 	})
 
-	var rivers_command = "rivers <view:any|normal,xray,hide>"
-	command_processor.register_command(rivers_command, cmd_rivers, "How rivers are drawn, xray shows them through the ground",
-	{
-		"view": {"normal": 1, "xray": 2, "hide": 3}
-	})
-
 	var wireframe_toggle_command = "wireframe <visible:any|show,hide>"
 	command_processor.register_command(wireframe_toggle_command, cmd_wireframe, "Currently just show or hide",
 	{
@@ -216,13 +210,6 @@ func cmd_chunk_lod(context: CommandContext) -> String:
 						command_processor.console.add_message("[color=green]Lod colors Hidden[/color]")
 		_:
 			return "Invalid Argument '%s', Only 1/show or 2/hide is permitted" % context.get_string("visible")
-	return ""
-
-func cmd_rivers(ctx: CommandContext) -> String:
-	var value := ctx.get_int("view")
-
-	planet.set_river_view(value)
-	command_processor.console.add_message("[color=green]Rivers: %s[/color]" % ["normal", "xray", "hidden"][value - 1])
 	return ""
 
 func cmd_atmosphere(ctx: CommandContext) -> String:

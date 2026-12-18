@@ -318,17 +318,6 @@ func _update_river_bed():
 	if river_material:
 		river_material.set_shader_parameter("bed_depth", river_bed_depth)
 
-# 1 normal, 2 through the ground, 3 hidden
-func set_river_view(view: int):
-	river_view = view
-	river_material.shader = preload("res://Planet/river_xray.gdshader") if view == 2 else preload("res://Planet/water.gdshader")
-	river_material.set_shader_parameter("is_river", true)
-	_update_river_bed()
-	river_material.render_priority = 100 if view == 2 else -1
-	for chunk: Chunk in chunk_container.get_children():
-		if chunk.river_mesh_instance:
-			chunk.river_mesh_instance.visible = view != 3
-
 # On the cube, only relative between levels
 func vertex_spacing_for_level(level: int) -> float:
 	return edge_length / float(1 << level) / grid_size_for_level(level)
