@@ -117,13 +117,8 @@ func cmd_camera(context: CommandContext) -> String:
 
 	match value:
 		1:
-			camera_controller.enable_debug(false)
-			if camera_controller.in_vehicle:
-				camera_controller.enter_vehicle() # restores 3rd-person (default) or last vehicle view
-				command_processor.console.add_message("[color=green]Switched to player vehicle camera[/color]")
-			else:
-				camera_controller.set_mode(CameraController.ViewMode.FIRST_PERSON)
-				command_processor.console.add_message("[color=green]Switched to player camera[/color]")
+			camera_controller.set_mode(camera_controller.game_mode())
+			command_processor.console.add_message("[color=green]Switched to game camera[/color]")
 		2:
 			if camera_controller.current_mode != CameraController.ViewMode.FREE_FLY:
 				camera_controller.enable_debug(false)

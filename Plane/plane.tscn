@@ -2,6 +2,7 @@
 
 [ext_resource type="PackedScene" uid="uid://bjr7bmw8ndfjn" path="res://Plane/low_poly_plane/scene.gltf" id="1_q6h1r"]
 [ext_resource type="Script" uid="uid://b8ajagmymhfgj" path="res://Plane/plane.gd" id="2_3yy4i"]
+[ext_resource type="Script" uid="uid://bckicxbomutdf" path="res://Vehicle/vehicle_door.gd" id="3_door"]
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_3yy4i"]
 radius = 1.8
@@ -30,3 +31,11 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16127431, 1.8315586)
 shape = SubResource("SphereShape3D_3yy4i")
 
 [node name="Pivot" type="Marker3D" parent="." index="2" unique_id=506310187]
+
+[node name="Door" type="Marker3D" parent="." index="3" unique_id=1524484740]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5573379, 0.030627012, 1.3945665)
+script = ExtResource("3_door")
+
+[node name="Door2" type="Marker3D" parent="." index="4"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5573379, 0.030627012, 1.3945665)
+script = ExtResource("3_door")

@@ -16,7 +16,6 @@ enum ViewMode {
 @export_group("Scene References")
 @export var planet: Planet
 @export var player: Player
-@export var plane_anchor: Marker3D
 @export var console: CommandConsole
 
 @export_group("Camera Rig")
@@ -52,6 +51,8 @@ enum ViewMode {
 var current_mode: ViewMode = ViewMode.FIRST_PERSON
 var last_non_debug_mode: ViewMode = ViewMode.FIRST_PERSON
 var in_vehicle: bool = false
+var vehicle: Node3D
+var _entry_door: VehicleDoor
 var prefers_vehicle_third_person: bool = true
 var is_typing: bool = false
 
@@ -88,6 +89,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
 		var free_cam := current_mode == ViewMode.FREE_FLY or current_mode == ViewMode.DEBUG
 		if free_cam and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -102,6 +104,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed(toggle_view_action):
 		toggle_view_mode()
+		return
+
+	if vehicle and event.is_action_pressed(&"exit_vehicle") and has_control(vehicle):
+		exit_vehicle()
+		return
+	if not vehicle and event.is_action_pressed(&"interact") and player and player.looked_at_door:
+		enter_vehicle(player.looked_at_door)
 		return
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -119,19 +128,19 @@ func _process(delta: float) -> void:
 		return
 
 	if player:
-		player.is_focus = last_non_debug_mode == ViewMode.FIRST_PERSON and not in_vehicle
-		player.has_control = player.is_focus and current_mode == ViewMode.FIRST_PERSON and not is_typing
+		player.is_focus = get_focus() == player
+		player.has_control = has_control(player)
 
 	match current_mode:
 		ViewMode.FIRST_PERSON:
-			if player and not is_typing:
+			if player and player.has_control:
 				var roll_dir := float(Input.is_key_pressed(KEY_E)) - float(Input.is_key_pressed(KEY_Q))
 				player.roll(roll_dir * deg_to_rad(roll_speed_deg) * delta)
 			if rig_pivot and player:
 				rig_pivot.global_transform = player.head.global_transform
 		ViewMode.VEHICLE:
-			if rig_pivot and plane_anchor:
-				rig_pivot.global_position = plane_anchor.global_position
+			if rig_pivot and vehicle:
+				rig_pivot.global_position = vehicle.chase_anchor.global_position
 				_level_to_horizon(rig_pivot)
 		ViewMode.FREE_FLY:
 			if not is_typing:
@@ -144,22 +153,39 @@ func _process(delta: float) -> void:
 	var sun_dir := Vector3(cos(planet.sun_orbit_angle), 0.0, sin(planet.sun_orbit_angle)).normalized()
 	planet.update_star_visibility(sun_dir, delta)
 
-func enter_vehicle():
+func enter_vehicle(door: VehicleDoor):
+	vehicle = door.vehicle
+	_entry_door = door
 	in_vehicle = true
+	player.board(vehicle)
+	set_mode(game_mode())
 	vehicle_changed.emit(true)
-	var target_mode = ViewMode.VEHICLE if prefers_vehicle_third_person else ViewMode.FIRST_PERSON
-	if current_mode == ViewMode.DEBUG:
-		last_non_debug_mode = target_mode
-		return
-	set_mode(target_mode)
 
 func exit_vehicle():
+	player.leave(_entry_door)
+	vehicle = null
+	_entry_door = null
 	in_vehicle = false
-	vehicle_changed.emit(false)
-	if current_mode == ViewMode.DEBUG:
-		last_non_debug_mode = ViewMode.FIRST_PERSON
-		return
 	set_mode(ViewMode.FIRST_PERSON)
+	vehicle_changed.emit(false)
+
+func game_mode() -> ViewMode:
+	if in_vehicle and prefers_vehicle_third_person:
+		return ViewMode.VEHICLE
+	return ViewMode.FIRST_PERSON
+
+# What the planet origin follows
+func get_focus() -> Node3D:
+	if last_non_debug_mode == ViewMode.FREE_FLY:
+		return rig_pivot
+	if vehicle:
+		return vehicle
+	return player
+
+func has_control(node: Node3D) -> bool:
+	if is_typing or current_mode == ViewMode.DEBUG or current_mode == ViewMode.FREE_FLY:
+		return false
+	return get_focus() == node
 
 func toggle_view_mode():
 	if current_mode == ViewMode.DEBUG:
@@ -202,12 +228,11 @@ func get_active_camera() -> Camera3D:
 func get_lod_reference_true_pos() -> Vector3:
 	if not planet:
 		return Vector3.ZERO
-	if last_non_debug_mode == ViewMode.VEHICLE and plane_anchor:
-		return planet.get_true_position() + plane_anchor.global_position
-	if last_non_debug_mode == ViewMode.FREE_FLY:
-		return planet.get_true_position()
-	if player:
+	var focus := get_focus()
+	if focus == player:
 		return planet.get_true_position() + player.head.global_position
+	if focus and focus != rig_pivot:
+		return planet.get_true_position() + focus.global_position
 	return planet.get_true_position()
 
 # Free fly rig is what sits at the origin, only the detached debug cam has to follow the world

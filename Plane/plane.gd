@@ -76,11 +76,11 @@ func _physics_process(delta: float) -> void:
 		return
 	var planet_up = true_pos.normalized()
 
-	var is_piloting_tp := camera_controller != null and camera_controller.in_vehicle and camera_controller.current_mode == CameraController.ViewMode.VEHICLE
+	var is_focus := camera_controller != null and camera_controller.get_focus() == self
 
 	# Not the main controller, so no colliders, ground from the tile under it
 	var remote_ground := NAN
-	if not is_piloting_tp:
+	if not is_focus:
 		remote_ground = planet.ground_height_loading(planet_up)
 		if is_nan(remote_ground):
 			return
@@ -91,7 +91,7 @@ func _physics_process(delta: float) -> void:
 	var pitch_input := 0.0
 	var roll_input := 0.0
 	var yaw_input := 0.0
-	var controlled: bool = camera_controller != null and camera_controller.in_vehicle
+	var controlled: bool = camera_controller != null and camera_controller.has_control(self)
 	if controlled and !is_typing:
 		if Input.is_key_pressed(KEY_SHIFT):
 			thrust_input += 1.0
@@ -145,10 +145,10 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	if is_piloting_tp and global_position != Vector3.ZERO:
+	if is_focus and global_position != Vector3.ZERO:
 		planet.shift_origin(global_position)
 		global_position = Vector3.ZERO
-	if is_piloting_tp and planet.keep_above_ground(2.0): # safety net
+	if is_focus and planet.keep_above_ground(2.0): # safety net
 		fall_speed = 0.0
 	true_pos = global_position - planet.global_position
 

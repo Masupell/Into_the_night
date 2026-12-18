@@ -5,7 +5,7 @@ extends CharacterBody3D
 @export var free_above_atmosphere_ratio: float = 1.0
 @export var max_head_pitch: float = deg_to_rad(80.0)
 @export var free_neck_angle: float = deg_to_rad(45.0)
-@export var upright_speed: float = 8.0 
+@export var upright_speed: float = 8.0
 @export var gravity: float = 9.8
 @export var terminal_speed: float = 55.0 # at sea level
 @export var air_scale_height_ratio: float = 0.2
@@ -16,12 +16,16 @@ extends CharacterBody3D
 @export var ground_acceleration: float = 40.0
 @export var air_acceleration: float = 5.0
 @export var half_height: float = 0.9
+@export var interact_reach: float = 3.0
 
 @onready var head: Marker3D = $Head
+@onready var collision_shape: CollisionShape3D = $CollisionShape3D
 
 var is_weightless := false
 var is_focus := false
 var has_control := false
+var riding: Node3D
+var looked_at_door: VehicleDoor
 
 func _ready() -> void:
 	process_priority = -1
@@ -44,6 +48,17 @@ func _process(delta: float) -> void:
 	else:
 		_turn_upright(up, delta)
 		up_direction = up
+
+	if riding:
+		global_position = riding.global_position
+		return
+	var door := _find_door() if has_control else null
+	if door != looked_at_door:
+		if looked_at_door:
+			looked_at_door.set_highlighted(false)
+		if door:
+			door.set_highlighted(true)
+		looked_at_door = door
 
 	var remote_ground := NAN
 	if not is_focus:
@@ -104,6 +119,41 @@ func _move(up: Vector3, delta: float):
 			var dir := wish.normalized()
 			horizontal += dir * maxf(0.0, run_speed + sprint_jump_boost - horizontal.dot(dir))
 	velocity = horizontal + vertical
+
+func board(vehicle: Node3D):
+	riding = vehicle
+	if looked_at_door:
+		looked_at_door.set_highlighted(false)
+	looked_at_door = null
+	collision_shape.disabled = true
+
+func leave(door: VehicleDoor):
+	var vehicle := riding
+	riding = null
+	collision_shape.disabled = false
+	global_position = door.global_position
+	var up := _planet_up()
+	var out := (door.global_position - vehicle.global_position).slide(up)
+	if out.length_squared() < 0.001:
+		out = -door.global_basis.z.slide(up)
+	global_basis = Basis.looking_at(out.normalized(), up)
+	head.basis = Basis.IDENTITY
+	velocity = (vehicle as CharacterBody3D).velocity if vehicle is CharacterBody3D else Vector3.ZERO
+
+func _find_door() -> VehicleDoor:
+	var from := head.global_position
+	var look := -head.global_basis.z
+	var best: VehicleDoor = null
+	var best_along := INF
+	for door: VehicleDoor in get_tree().get_nodes_in_group(&"vehicle_doors"):
+		var to := door.global_position - from
+		var along := to.dot(look)
+		if along < 0.0 or along > interact_reach + door.radius or along >= best_along:
+			continue
+		if (to - look * along).length() <= door.radius:
+			best = door
+			best_along = along
+	return best
 
 func _stop_falling(up: Vector3):
 	if velocity.dot(up) < 0.0:

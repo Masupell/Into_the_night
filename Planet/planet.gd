@@ -361,7 +361,7 @@ func shift_origin(moved_by: Vector3):
 	global_position = -get_true_position()
 	update_chunk_positions()
 
-	if plane and (not camera_controller or camera_controller.current_mode != CameraController.ViewMode.VEHICLE):
+	if plane and (not camera_controller or camera_controller.get_focus() != plane):
 		plane.global_position -= moved_by
 
 	if camera_controller:
@@ -557,19 +557,16 @@ func _ground_frame(up: Vector3) -> Basis:
 func teleport_controlled(target: Vector3):
 	var current := controlled_position()
 	var turn := _turn_between(current, target)
-	if plane and camera_controller and camera_controller.current_mode == CameraController.ViewMode.VEHICLE:
-		plane.global_basis = turn * plane.global_basis
-	elif camera_controller and camera_controller.player and camera_controller.player.is_focus:
-		camera_controller.player.global_basis = turn * camera_controller.player.global_basis
-	elif camera_controller and camera_controller.rig_pivot:
-		camera_controller.rig_pivot.global_basis = turn * camera_controller.rig_pivot.global_basis
+	var focus := camera_controller.get_focus() if camera_controller else null
+	if focus:
+		focus.global_basis = turn * focus.global_basis
 	shift_origin(target - current)
 
 func teleport_plane(target: Vector3):
 	var current := plane_position()
 	var turn := _turn_between(current, target)
 	plane.global_basis = turn * plane.global_basis
-	if camera_controller and camera_controller.current_mode == CameraController.ViewMode.VEHICLE:
+	if camera_controller and camera_controller.get_focus() == plane:
 		shift_origin(target - current)
 	else:
 		plane.global_position = target - get_true_position()

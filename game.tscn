@@ -70,11 +70,10 @@ script = ExtResource("7_sky")
 script = ExtResource("5_eow3j")
 console = NodePath("../CommandConsole")
 
-[node name="CameraController" type="Node" parent="." unique_id=1020917688 node_paths=PackedStringArray("planet", "player", "plane_anchor", "console", "rig_pivot", "spring_arm", "camera")]
+[node name="CameraController" type="Node" parent="." unique_id=1020917688 node_paths=PackedStringArray("planet", "player", "console", "rig_pivot", "spring_arm", "camera")]
 script = ExtResource("9_vef74")
 planet = NodePath("../Planet")
 player = NodePath("../Player")
-plane_anchor = NodePath("../Plane/Pivot")
 console = NodePath("../CommandConsole")
 rig_pivot = NodePath("RigPivot")
 spring_arm = NodePath("RigPivot/SpringArm3D")
